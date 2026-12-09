@@ -1,154 +1,83 @@
 # AudioBox
-SDK gratuito y de código abierto para desarrollar plugins de audio.
 
-<img src="Design/Logo.png" width=256>
+A [CLAP](https://github.com/free-audio/clap) extension that lets audio plug-ins show their user
+interface with [Kay](https://github.com/CuarzoSoftware/Kay), Cuarzo's GUI toolkit, inside the host's
+own window.
 
-## Plataformas
-* GNU/Linux
-* Mac OS X
-* Windows
+CLAP plug-ins on Linux draw their interface in an X11 window the host gives them (CLAP's `gui`
+extension). With `kay-ui` the host gives them a Kay node instead: the plug-in adds whatever nodes it
+wants to it, and the host shows it surrounded by its own controls (title bar, bypass, presets...),
+like Logic's plug-in windows. No X11, no second toolkit, the same look as the host.
 
-## Tipos de Plugins
-* Entrada
-* Salida
-* Efectos de Audio
-* Generadores
-* Panoramizadores
-* Mezcladores
-* Divisores
-* Instrumentos MIDI
-* Efectos MIDI
+It's an ordinary CLAP extension, so:
 
-## Tipos de UI
-* Apple Carbon
-* Apple Cocoa
-* X11
-* Wayland
-* Desktop Window Mannager
+- A plug-in that has it is still a normal `.clap` file. Hosts that don't know `kay-ui` load it as
+  usual and show its parameters themselves (or its `gui` interface, if it has one too).
+- Hosts that know it load every other CLAP plug-in as usual: prebuilt packages from any
+  distribution work unchanged.
+- There's nothing to link: the extension is one C header, `include/audiobox/kay-ui.h`.
 
-## Clases
-* AudioBox
-	* ABInput
-	* ABOutput
-	* ABDeviceOutput
-	* ABEffect
-	* ABGenerator
-	* ABPanner
-	* ABMixer
-	* ABSplitter
-	* ABInstrument
-	* ABMidiEffect
+## How it works
 
+```c
+static const char CLAP_EXT_KAY_UI[] = "org.cuarzo.audiobox.kay-ui/1";
 
-## Secuencia del Procesamiento
-Para poder procesar audio con unidades AudioBox es necesario contar con al menos una unidad de entrada de tipo **ABInput**, **ABGenerator** o **ABInstrument** y una unidad de salida de tipo **ABOutput** o **ABDeviceOutput**.<br>
+typedef struct clap_plugin_kay_ui {
+   uint64_t kay_version;                                     // CZ_KAY_VERSION it was built with
+   bool (*create)(const clap_plugin_t *, void *parent);      // parent: a CZ::AKNode*
+   void (*destroy)(const clap_plugin_t *);
+   bool (*get_size)(const clap_plugin_t *, uint32_t *w, uint32_t *h);
+   bool (*can_resize)(const clap_plugin_t *);
+} clap_plugin_kay_ui_t;
 
-La secuencia comienza al llamar el método **start()** de una unidad de **salida**. Esta le envía (por referencia) un buffer de audio a la unidad conectada a su bus de entrada, a travez de una función callback, permitiendole aplicar su propio procesamiento. Cuando finaliza, la función callback es retornada notificando a la unidad de salida que ya puede reproducir, almacenar o realizar otra operación con el audio.
+typedef struct clap_host_kay_ui {
+   bool (*request_resize)(const clap_host_t *, uint32_t w, uint32_t h);
+} clap_host_kay_ui_t;
+```
 
-De la misa forma, la unidad conectada puede compartir el buffer con unidades conectadas a sus buses de entrada y esperar el retorno de los callbacks, para luego realizar su propio procesamiento y enviarlo de vuelta a la unidad de salida.
+1. The host asks the plug-in for the extension (`plugin->get_extension(plugin, CLAP_EXT_KAY_UI)`).
+2. It checks that the plug-in was built with a Kay compatible with its own
+   (`clap_kay_ui_compatible()`): Kay is C++ without a stable ABI yet.
+3. It calls `create()` with a node of its window; the plug-in builds its interface in it. It calls
+   `destroy()` before the window goes away.
 
-![](Design/Processing-Sequence.png)
-<sub><i>Ejemplo con tres unidades: La unidad de salida solicita datos a la unidad de efecto, la unidad de efecto solicita datos a la unidad de entrada, la unidad de entrada retorna los datos capturados del micrófono a la unidad de efecto, la unidad de efecto aplica su propio procesamiento y retorna los datos a la unidad de salida, por último la unidad de salida se encarga de enviar el sonido al dispositivo de audio externo.</i></sub>
+Plug-ins run in the host's process, so they share its Kay: the same `libcz-kay`, `AKApp`, scene,
+theme and event loop. A plug-in never creates an `AKApp` or runs a loop; timers (`CZTimer`) and
+signals work as in any Kay app.
 
-La condición de contar con una unidad de entrada y salida existe únicamente si se utiliza el método **connectBus()** para conectar los buses de entrada y salida entre unidades.
+The interface talks to the audio processing as any CLAP plug-in's does: through the plug-in's own
+state and its parameters. A parameter changed in the interface reaches the host as
+`CLAP_EVENT_PARAM_VALUE` events from `process()` or `params.flush()`, between gesture begin and end
+events while the user drags.
 
-Es posible asignar los callbacks entre unidades manualmente, o a métodos definidos por el usuario utilizando el método **setCallback()**.<br>Esto permite utilizar unidades directamente, sin necesidad de contar con una unidad de entrada y otra de salida.
+Every function of the extension is called on the main thread (the thread running Kay).
 
+## Example: Gain
 
+`examples/gain`: a stereo gain with a knob (drag it up and down, Shift for finer steps, the wheel,
+a double click resets it) and a level meter, drawn with Skia in Kay nodes. Its one parameter is
+automatable and saved with the host's project.
 
-## Frecuencia de Muestreo
-La frecuencia de muestreo en el contexto de un proyecto, viene dada por la unidad de salida. Por ejemplo, si la unidad de salida funciona con una frecuencia de muestreo de 44.1 khz, el resto de las unidades deben trabajar con la misma frecuencia. Se debe llamar el metodo getAvaliableSampleRates() para obtener una lista con todas las frecuencias de muestreo soportadas por una unidad y el método setSampleRate() para asignar la frecuencia deseada.
-## AudioBox
+## Building
 
-### Métodos
+Needs Meson, a C++20 compiler and, for the examples, Kay (`cz-kay`). CLAP's headers come from the
+system (`clap-devel`, `clap-dev`...) or, without them, from `third_party/clap`.
 
-##### SampleRateList *getAvaliableSampleRates()
-Retorna una lista con las frecuencias de muestreo soportadas por la unidad.
+```sh
+meson setup build
+meson compile -C build
+meson install -C build     # the examples go to <libdir>/clap
+```
 
-##### bool *setSampleRate(unsigned int fs)
-Asigna una frecuencia de muestreo soportada por la unidad.
+Or copy `build/examples/gain/audiobox-gain.clap` to `~/.clap`.
 
-## MIDI Effect
+Plug-ins find the header through pkg-config (`cz-audiobox`). In the
+[Cuarzo](https://github.com/CuarzoSoftware/Cuarzo) tree AudioBox is `subprojects/cz-audiobox`
+(`with_audiobox`), built against the Kay built with it.
 
-## ABPanner
+Hosts: [Levels Pro](https://github.com/CuarzoSoftware/Levels-Pro).
 
-#### Entradas
-1 entrada con la configuración dada por la salida de la unidad de entrada.
-#### Salidas
-1 salida con la configuración dada por la entrada de la unidad de salida.
+## License
 
-
-## ABDivider
-Este tipo de unidad permite dividir una señal de entrada y retornarla en varios outputs.
-
-#### Entradas
-1 entrada con la configuración dada por la salida de la unidad de entrada.
-
-#### Salidas
-N salidas con configuraciónes dadas por las entradas de las unidades de entrada.
-
-## ABMixer
-
-#### Entradas
-N entradas con configuraciónes dadas por las salidas de las unidades de entrada.
-#### Salidas
-1 salida con la configuración dada por la entrada de la unidad de salida.
-
-## ABGenerator
-Este tipo de unidad no tiene buses de entrada y solo es capaz de generar sonido.
-
-### Ejemplos
-* Tone & Noise Generator
-* File Reader Scheduler
-
-#### Entradas
-Sin entradas
-#### Salidas
-1 salida con la configuración dada por la entrada de la unidad de salida.
-
-
-
-## ABEffect
-
-##### void setBypassed(bool mode)
-Ignora el procesamiento de la señal.
-
-##### bool isBypassed()
-Indica si el procesamiento de la es ignorado.
-
-
-## ABOutput
-Reproduce el sonido por el dispositivo seleccionado.
-
-### Entradas
-El número de entradas y sus configuraciones vienen dadas por las carácteristicas del dispositivo.
-### Salidas
-No contiene salidas.
-
-##### BufferSizeList *getAvaliableBufferSizes()
-Retorna una lista de tamaños de buffer asignables.
-
-##### bool setBufferSize(int size)
-Asigna el tamaño del buffer.
-
-##### SampleFormatList *getAvaliableSampleFormats()
-Retorna una lista con todos los formatos de sonido soportados por la unidad, más los nativamente soportados por el dispositivo.
-
-##### bool setSampleFormat(SampleFormat format)
-Asignal el formato de muestreo.
-
-##### DeviceList *getOutputDevices()
-Retorna una lista con todos los dispositivos de salida disponibles.
-
-##### bool setOutputDevice(Device *device)
-Asigna el dispositivo de salida. Al asignarlo, podría modificarse tambíen el tamaño del buffer, el formato de sampleo
-
-##### BusList *getInputBuses()
-Retorna una lista con la configuración de todos los buses de salida.
-Para un dispositivo pueden ser canales mono independientes, pares stereo, u otros.
-
-##### void play()
-Comienza la reproducción de sonido.
-
-##### void stop()
-Detiene la reproducción de sonido.
+AudioBox is licensed under the GNU Lesser General Public License 2.1 (see `LICENSE`). CLAP's
+headers in `third_party/clap` are MIT licensed (see `third_party/clap/LICENSE`).
