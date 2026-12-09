@@ -9,3 +9,4 @@ example_deps = [cz_audiobox_dep, cz_kay_dep, cz_core_dep, cz_ream_dep, cz_skia_d
 clap_dir = get_option('libdir') / 'clap'
 
 subdir('gain')
+subdir('eq')
