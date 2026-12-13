@@ -145,6 +145,59 @@ that bypass nulls against the delayed input), the null between wet and dry, TTM'
 the stereo link modes, and that every style and character stays finite. It also reports their CPU
 use.
 
+## Example: Sat
+
+`examples/sat`: AudioBox Sat, a multiband saturation laid out like FabFilter Saturn 2. Its display
+shows the spectrum with the bands side by side, each with its level button, and the crossovers with
+their slope buttons.
+
+- **Bands**:
+  - up to six, split by Linkwitz-Riley crossovers (6, 12, 24 or 48 dB/oct);
+  - the bands below each crossover go through its all-pass, so the bands always add up flat;
+  - solo, mute and bypass for each band.
+- **25 styles**, each with its own filtering around the nonlinearity:
+  - Tube: Subtle, Clean, Warm, Heavy;
+  - Tape: Subtle, Clean, Warm, Worn (pre and de-emphasis, a head bump, high frequency loss,
+    a lagging hysteresis-like loop, under-bias);
+  - Saturation: Subtle, Gentle, Heavy;
+  - Transformer: Subtle, Gentle, Warm (the lows saturate harder);
+  - Amp: Clean, Crunchy, British, American, Screaming, Smooth Lead (two gain stages with a tone
+    stack between them, and a cabinet);
+  - FX: Smudge, Breakdown, Foldback, Rectify, Destroy.
+- **Per band**:
+  - Drive, with a left/right or mid/side balance ring. Its level change is compensated, so it
+    changes the character more than the loudness.
+  - Feedback, tuned by a frequency (it fades out once the input stops, unless Unrestricted
+    Feedback is on).
+  - Dynamics: pumping compression to the right, gating to the left.
+  - Tone: bass, mid, treble and presence.
+  - Level, with its own balance ring, and Mix.
+- **Modulation**:
+  - two LFOs (seven shapes, free or synced to the host's tempo, with a phase);
+  - two envelope followers (attack, release, gain, envelope or transient mode);
+  - 16 slots.
+- **Global**: input, output, mix, stereo or mid/side processing, and 2x, 4x or 8x oversampling.
+  Everything runs oversampled, crossovers and dry signal included, so mixing never shifts phases.
+  A bypass that keeps the latency.
+
+The interface:
+
+- **Bands**: click a band for its controls. Drag its level button (Alt: its drive), or use the
+  wheel over it. Drag a crossover or click its slope. Hover the top edge and click + to split a
+  band there.
+- **Modulation**: drag a source's handle onto a knob, a level button or a crossover. Alt-drag the
+  target (or use Alt and the wheel) to set the amount. Right click it to invert or remove it.
+
+`meson test` (the `sat` test) checks:
+
+- the crossovers add up flat for every slope and number of bands;
+- a band switched off, Mix at 0 % and Bypass null against the input delayed by the latency;
+- a band's dry signal and the global dry signal stay in phase;
+- the drive compensation, and that the subtle styles stay clean at 0 % drive;
+- feedback stays bounded, and dies away once the input stops;
+- an LFO on a band's level moves the output;
+- every style stays finite, oversampled or not. It also reports their CPU use.
+
 The examples' interfaces share `examples/common`:
 
 - fonts, text, icons, knobs, the pop-up menu and modifier keys (`Ui.h`);
@@ -161,8 +214,8 @@ meson compile -C build
 meson install -C build     # the examples go to <libdir>/clap
 ```
 
-Or copy `build/examples/gain/audiobox-gain.clap`, `build/examples/eq/audiobox-eq.clap` and
-`build/examples/comp/audiobox-comp.clap` to `~/.clap`.
+Or copy `build/examples/gain/audiobox-gain.clap`, `build/examples/eq/audiobox-eq.clap`,
+`build/examples/comp/audiobox-comp.clap` and `build/examples/sat/audiobox-sat.clap` to `~/.clap`.
 
 Plug-ins find the header through pkg-config (`cz-audiobox`). In the
 [Cuarzo](https://github.com/CuarzoSoftware/Cuarzo) tree AudioBox is `subprojects/cz-audiobox`

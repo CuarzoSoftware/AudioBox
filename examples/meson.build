@@ -21,3 +21,4 @@ common_ui_dep = declare_dependency(link_with : common_ui, include_directories : 
 subdir('gain')
 subdir('eq')
 subdir('comp')
+subdir('sat')

@@ -141,6 +141,7 @@ public:
     void setStages(int stages) noexcept; ///< 0 to 3
     V2 *up(const V2 *in, int frames) noexcept;   ///< frames * factor() frames, until down()
     void down(V2 *out, int frames) noexcept;
+    V2 *buffer() noexcept; ///< Where down() takes the oversampled frames from (what up() returned)
     static double Latency(double sampleRate, int stages) noexcept; ///< In samples at @p sampleRate
 
 private:

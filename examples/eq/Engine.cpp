@@ -636,6 +636,11 @@ void Oversampler::down(V2 *out, int frames) noexcept
     }
 }
 
+V2 *Oversampler::buffer() noexcept
+{
+    return m_stages == 2 ? m_impl->b.data() : m_impl->a.data();
+}
+
 double Oversampler::Latency(double sampleRate, int stages) noexcept
 {
     // Each stage delays by its group delay at low frequencies, at its own rate (HIIR's figure covers
