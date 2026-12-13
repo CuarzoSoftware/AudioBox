@@ -36,7 +36,7 @@ shared_module(
     'View.cpp',
     name_prefix : '',
     name_suffix : 'clap',
-    dependencies : example_deps + [eq_dsp_dep],
+    dependencies : example_deps + [eq_dsp_dep, common_ui_dep],
     gnu_symbol_visibility : 'hidden',
     install : true,
     install_dir : clap_dir)

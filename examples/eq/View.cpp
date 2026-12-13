@@ -14,6 +14,7 @@
  */
 
 #include "Plugin.h"
+#include "../common/Ui.h"
 
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
@@ -55,6 +56,8 @@ using namespace CZ;
 namespace EQ
 {
 
+using namespace AB;
+
 namespace
 {
 
@@ -78,133 +81,6 @@ constexpr double AnalyzerSpeeds[] { 12.0, 30.0, 80.0 }; // dB/s
 constexpr double Tilts[] { 0.0, 3.0, 4.5, 6.0 };
 
 SkColor BandColor(int band) noexcept { return BandColors[band % int(std::size(BandColors))]; }
-SkColor Alpha(SkColor c, float a) noexcept { return SkColorSetA(c, U8CPU(std::clamp(a, 0.f, 1.f) * 255.f)); }
-
-SkFont Font(float size, bool bold = false)
-{
-    static sk_sp<SkTypeface> regular, semibold;
-    sk_sp<SkTypeface> &face { bold ? semibold : regular };
-
-    if (!face)
-    {
-        const SkFontStyle style { bold ? 600 : 400, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant };
-        auto mgr { AKApp::Get()->fontManager() };
-        face = mgr->matchFamilyStyle("Inter", style);
-
-        if (!face)
-            face = mgr->matchFamilyStyle(nullptr, style);
-    }
-
-    SkFont font { face, size };
-    font.setSubpixel(true);
-    font.setEdging(SkFont::Edging::kAntiAlias);
-    return font;
-}
-
-float TextWidth(const std::string &text, const SkFont &font)
-{
-    return font.measureText(text.data(), text.size(), SkTextEncoding::kUTF8);
-}
-
-void Text(SkCanvas &c, const std::string &text, float x, float y, const SkFont &font, SkColor color, int align = -1)
-{
-    SkPaint p;
-    p.setAntiAlias(true);
-    p.setColor(color);
-
-    if (align >= 0)
-        x -= TextWidth(text, font) * (align == 0 ? 0.5f : 1.f);
-
-    c.drawSimpleText(text.data(), text.size(), SkTextEncoding::kUTF8, x, y, font, p);
-}
-
-/// Small stroked icons (the fonts may lack the glyphs): a chevron pointing down, left or right, a check, a cross.
-enum class Icon { Down, Left, Right, Check, Cross };
-
-void DrawIcon(SkCanvas &c, Icon icon, float cx, float cy, float s, SkColor color)
-{
-    SkPaint p;
-    p.setAntiAlias(true);
-    p.setStyle(SkPaint::kStroke_Style);
-    p.setStrokeWidth(1.5f);
-    p.setStrokeCap(SkPaint::kRound_Cap);
-    p.setStrokeJoin(SkPaint::kRound_Join);
-    p.setColor(color);
-    SkPathBuilder b;
-
-    switch (icon)
-    {
-    case Icon::Down: b.moveTo(cx - s, cy - s * 0.5f); b.lineTo(cx, cy + s * 0.5f); b.lineTo(cx + s, cy - s * 0.5f); break;
-    case Icon::Left: b.moveTo(cx + s * 0.5f, cy - s); b.lineTo(cx - s * 0.5f, cy); b.lineTo(cx + s * 0.5f, cy + s); break;
-    case Icon::Right: b.moveTo(cx - s * 0.5f, cy - s); b.lineTo(cx + s * 0.5f, cy); b.lineTo(cx - s * 0.5f, cy + s); break;
-    case Icon::Check: b.moveTo(cx - s, cy); b.lineTo(cx - s * 0.3f, cy + s * 0.7f); b.lineTo(cx + s, cy - s * 0.7f); break;
-    case Icon::Cross: b.moveTo(cx - s, cy - s); b.lineTo(cx + s, cy + s); b.moveTo(cx + s, cy - s); b.lineTo(cx - s, cy + s); break;
-    }
-
-    c.drawPath(b.detach(), p);
-}
-
-std::string FreqLabel(double hz)
-{
-    char t[32];
-
-    if (hz >= 1000.0)
-        std::snprintf(t, sizeof(t), hz >= 10000.0 ? "%.1f kHz" : "%.2f kHz", hz / 1000.0);
-    else
-        std::snprintf(t, sizeof(t), "%.0f Hz", hz);
-
-    return t;
-}
-
-std::string Format(const char *format, double value)
-{
-    char t[48];
-    std::snprintf(t, sizeof(t), format, value);
-    return t;
-}
-
-bool Held(UInt32 a, UInt32 b) noexcept
-{
-    auto keymap { CZCore::Get()->keymap() };
-    return keymap && (keymap->pressedKeys().contains(a) || keymap->pressedKeys().contains(b));
-}
-
-bool Shift() noexcept { return Held(KEY_LEFTSHIFT, KEY_RIGHTSHIFT); }
-bool Alt() noexcept { return Held(KEY_LEFTALT, KEY_RIGHTALT); }
-bool Ctrl() noexcept { return Held(KEY_LEFTCTRL, KEY_RIGHTCTRL); }
-
-/// A pop-up list drawn over everything (shapes, slopes, modes...).
-struct Menu
-{
-    struct Item
-    {
-        std::string label;
-        bool checked { false }, header { false }, separator { false }, enabled { true };
-        int id { -1 };
-    };
-
-    std::vector<Item> items;
-    std::vector<SkRect> rects; // Where each item is (a separator that starts a column is empty)
-    std::function<void(int)> pick;
-    SkRect rect {};
-    int hover { -1 };
-    bool open { false };
-
-    static constexpr float Row { 22.f }, Gap { 9.f }, Pad { 5.f };
-
-    int at(SkPoint p) const noexcept
-    {
-        if (!rect.contains(p.x(), p.y()))
-            return -1;
-
-        for (size_t i = 0; i < items.size(); i++)
-            if (rects[i].contains(p.x(), p.y()))
-                return items[i].separator || items[i].header || !items[i].enabled ? -1 : int(i);
-
-        return -1;
-    }
-};
-
 }
 
 /* --------------------------------------------- Canvas -------------------------------------------- */
@@ -261,7 +137,6 @@ private:
     void drawPanel(SkCanvas &c);
     void drawBar(SkCanvas &c);
     void drawMenu(SkCanvas &c);
-    void drawKnob(SkCanvas &c, SkPoint center, float radius, double value, bool bipolar, SkColor color, bool enabled, bool hot);
 
     /* Editing */
     Band band(int index) const noexcept { return m_plugin.params.band(index); }
@@ -885,43 +760,6 @@ void Canvas::drawNodes(SkCanvas &c)
     }
 }
 
-void Canvas::drawKnob(SkCanvas &c, SkPoint center, float radius, double value, bool bipolar, SkColor color, bool enabled, bool hot)
-{
-    SkPaint p;
-    p.setAntiAlias(true);
-
-    // The body, lit from above
-    const SkPoint pts[2] { { 0.f, center.y() - radius }, { 0.f, center.y() + radius } };
-    const SkColor body[2] { hot ? 0xFF4A4F58 : 0xFF3E424A, 0xFF24272C };
-    p.setShader(SkGradientShader::MakeLinear(pts, body, nullptr, 2, SkTileMode::kClamp));
-    c.drawCircle(center, radius - 4.f, p);
-    p.setShader(nullptr);
-
-    // The ring: 270°, filled from the start (or from the middle when bipolar)
-    const SkRect arc { SkRect::MakeLTRB(center.x() - radius, center.y() - radius, center.x() + radius, center.y() + radius) };
-    p.setStyle(SkPaint::kStroke_Style);
-    p.setStrokeCap(SkPaint::kRound_Cap);
-    p.setStrokeWidth(3.f);
-    p.setColor(0xFF2A2D33);
-    c.drawArc(arc, 135.f, 270.f, false, p);
-
-    if (enabled)
-    {
-        const float from { bipolar ? 0.5f : 0.f }, t { float(std::clamp(value, 0.0, 1.0)) };
-        p.setColor(color);
-        const float a { std::min(from, t) }, b { std::max(from, t) };
-
-        if (b - a > 0.002f)
-            c.drawArc(arc, 135.f + 270.f * a, 270.f * (b - a), false, p);
-
-        const float angle { SkDegreesToRadians(135.f + 270.f * t) };
-        const SkVector dir { std::cos(angle), std::sin(angle) };
-        p.setColor(SK_ColorWHITE);
-        p.setStrokeWidth(2.f);
-        c.drawLine(center + dir * (radius * 0.25f), center + dir * (radius - 7.f), p);
-    }
-}
-
 void Canvas::drawPanel(SkCanvas &c)
 {
     const SkRect pr { panel() };
@@ -987,7 +825,7 @@ void Canvas::drawPanel(SkCanvas &c)
     {
         const K &k { knobs[i] };
         const bool hot { m_hoverKnob == i || (m_drag == Drag::Knob && m_dragKnob == i) };
-        drawKnob(c, k.at, k.radius, k.value, k.bipolar, color, k.enabled, hot);
+        DrawKnob(c, k.at, k.radius, k.value, k.bipolar, color, k.enabled, hot);
         Text(c, hot && k.enabled ? k.text : k.name, k.at.x(), T + 88.f, hot ? font : small, k.enabled ? (hot ? TextBright : TextDim) : TextFaint, 0);
     }
 
@@ -1104,57 +942,7 @@ void Canvas::drawBar(SkCanvas &c)
 
 void Canvas::drawMenu(SkCanvas &c)
 {
-    if (!m_menu.open)
-        return;
-
-    const SkRect r { m_menu.rect };
-    SkPaint p;
-    p.setAntiAlias(true);
-    p.setColor(0x80000000);
-    c.drawRRect(SkRRect::MakeRectXY(r.makeOffset(0.f, 4.f), 8.f, 8.f), p);
-    p.setColor(0xF82A2D33);
-    c.drawRRect(SkRRect::MakeRectXY(r, 8.f, 8.f), p);
-    p.setStyle(SkPaint::kStroke_Style);
-    p.setColor(PanelBorder);
-    c.drawRRect(SkRRect::MakeRectXY(r, 8.f, 8.f), p);
-    p.setStyle(SkPaint::kFill_Style);
-
-    const SkFont font { Font(12.f) }, header { Font(10.f, true) };
-
-    for (size_t i = 0; i < m_menu.items.size(); i++)
-    {
-        const Menu::Item &item { m_menu.items[i] };
-        const SkRect &ir { m_menu.rects[i] };
-        const float top { ir.top() };
-
-        if (item.separator)
-        {
-            if (!ir.isEmpty())
-            {
-                p.setColor(0x1EFFFFFF);
-                c.drawRect(SkRect::MakeLTRB(ir.left() + 4.f, top + 4.f, ir.right() - 4.f, top + 5.f), p);
-            }
-
-            continue;
-        }
-
-        if (item.header)
-        {
-            Text(c, item.label, ir.left() + 8.f, top + 15.f, header, TextFaint);
-            continue;
-        }
-
-        if (int(i) == m_menu.hover)
-        {
-            p.setColor(Alpha(Total, 0.22f));
-            c.drawRRect(SkRRect::MakeRectXY(ir, 5.f, 5.f), p);
-        }
-
-        if (item.checked)
-            DrawIcon(c, Icon::Check, ir.left() + 10.f, ir.centerY(), 4.f, Total);
-
-        Text(c, item.label, ir.left() + 22.f, top + 15.f, font, item.enabled ? TextBright : TextFaint);
-    }
+    m_menu.draw(c, Total);
 }
 
 /* --------------------------------------------- Editing ------------------------------------------- */
@@ -1230,66 +1018,7 @@ void Canvas::setShape(int index, Shape shape) noexcept
 
 void Canvas::openMenu(std::vector<Menu::Item> items, SkPoint anchor, bool above, std::function<void(int)> pick)
 {
-    m_menu.items = std::move(items);
-    m_menu.pick = std::move(pick);
-    m_menu.hover = -1;
-    m_menu.open = true;
-
-    // Items are laid out in columns of whole sections (split at separators) when one doesn't fit
-    const SkFont font { Font(12.f) };
-    const float room { std::max(m_h - 8.f - 2.f * Menu::Pad, Menu::Row) };
-    float width { 112.f };
-
-    for (const Menu::Item &item : m_menu.items)
-        width = std::max(width, TextWidth(item.label, font) + 38.f);
-
-    const std::vector<Menu::Item> &list { m_menu.items };
-    std::vector<SkRect> &rects { m_menu.rects };
-    rects.assign(list.size(), SkRect::MakeEmpty());
-    float x { Menu::Pad }, y { 0.f }, height { 0.f };
-    size_t i { 0 };
-
-    while (i < list.size())
-    {
-        // The section: up to the next separator
-        size_t end { i + 1 };
-        float sectionHeight { list[i].separator ? Menu::Gap : Menu::Row };
-
-        for (; end < list.size() && !list[end].separator; end++)
-            sectionHeight += Menu::Row;
-
-        const bool newColumn { y > 0.f && y + sectionHeight > room };
-
-        if (newColumn)
-        {
-            x += width + Menu::Pad;
-            y = 0.f;
-        }
-
-        for (size_t k = i; k < end; k++)
-        {
-            if (list[k].separator && y == 0.f)
-                continue; // Not at the top of a column
-
-            const float h { list[k].separator ? Menu::Gap : Menu::Row };
-            rects[k] = SkRect::MakeXYWH(x, Menu::Pad + y, width, h);
-            y += h;
-        }
-
-        height = std::max(height, y);
-        i = end;
-    }
-
-    const float totalWidth { x + width + Menu::Pad }, totalHeight { height + 2.f * Menu::Pad };
-    const float left { std::clamp(anchor.x(), 4.f, std::max(4.f, m_w - totalWidth - 4.f)) };
-    float top { above ? anchor.y() - totalHeight - 4.f : anchor.y() + 4.f };
-    top = std::clamp(top, 4.f, std::max(4.f, m_h - totalHeight - 4.f));
-    m_menu.rect = SkRect::MakeXYWH(left, top, totalWidth, totalHeight);
-
-    for (SkRect &r : rects)
-        if (!r.isEmpty())
-            r.offset(left, top);
-
+    m_menu.open(std::move(items), anchor, above, m_w, m_h, std::move(pick));
     redraw();
 }
 
@@ -1684,15 +1413,10 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
     // Hovering
     int hover { -1 }, knob { -1 }, bar { -1 };
 
-    if (m_menu.open)
+    if (m_menu.isOpen())
     {
-        const int item { m_menu.at(p) };
-
-        if (item != m_menu.hover)
-        {
-            m_menu.hover = item;
+        if (m_menu.hover(p))
             redraw();
-        }
 
         return;
     }
@@ -1761,14 +1485,9 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
 
     setKeyboardFocus(true);
 
-    if (m_menu.open)
+    if (m_menu.isOpen())
     {
-        const int item { m_menu.at(p) };
-        m_menu.open = false;
-
-        if (item >= 0 && m_menu.pick)
-            m_menu.pick(m_menu.items[size_t(item)].id);
-
+        m_menu.press(p);
         redraw();
         return;
     }
@@ -1911,7 +1630,7 @@ void Canvas::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
         remove(m_selected);
     else if (e.code == KEY_ESC)
     {
-        m_menu.open = false;
+        m_menu.close();
         select(-1);
     }
 }

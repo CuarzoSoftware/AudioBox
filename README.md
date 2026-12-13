@@ -92,6 +92,64 @@ How it's made:
 `meson test` (the `eq` test) measures every mode's response against the analog curves and reports
 its CPU use.
 
+## Example: Comp
+
+`examples/comp`: AudioBox Comp, a compressor laid out like FabFilter Pro-C 3. Its level display
+scrolls the input, the output and the gain change, next to a knee display and meters.
+
+- **Fourteen styles**. Modern: Clean, Versatile, Smooth, Punch, Upward and TTM. Classic: Op-El,
+  Vari-Mu, Classic and Opto. Utility: Vocal, Mastering, Bus and Pumping. Each style chooses:
+  - peak or RMS detection;
+  - feedforward or feedback;
+  - how the knee, the attack and the release depend on the program;
+  - opto or pumping releases.
+
+  TTM splits the signal into three bands and compresses each of them up and down.
+- **Threshold, ratio, knee and range**:
+  - Threshold goes from -60 to 0 dB, and Auto Threshold follows the program's loudness.
+  - Ratio goes up to ∞:1, the knee up to 72 dB, and Range limits the gain change.
+- **Timing**: attack (0.005 to 250 ms), release (with Auto Release), lookahead up to 20 ms and hold.
+- **Side chain**:
+  - internal or external (a second, stereo input port), with its own level and audition;
+  - a six band EQ made of AudioBox EQ's filters;
+  - stereo link from 0 to 100%, and beyond into mid/side (Mid, Side, M>S, S>M).
+- **Character**: Tube, Diode or Bright saturation, with Drive, before or after the compression.
+- **Output**:
+  - wet gain, with a mid/side balance and Auto Gain;
+  - dry gain for parallel compression, which stays in phase with the wet signal even when oversampled;
+  - input and output gain;
+  - oversampling (2x, 4x or 8x);
+  - a bypass that keeps the latency.
+
+The interface:
+
+- Drag the knobs and sliders (Shift for fine steps), use the wheel, or double click for the default.
+- Drag the threshold line. In the knee display, drag across for the threshold and up and down for
+  the ratio.
+- The ring around Wet Gain is its mid/side balance.
+- In the side chain EQ, double click to add a band and drag it. Use the wheel for its Q, a right
+  click for its shape and slope, Alt-click to bypass it, and Delete to remove it.
+
+How it's made:
+
+- The gain computer works in dB with a quadratic soft knee, and its ballistics run on the gain:
+  Giannoulis, Massberg & Reiss, *Digital Dynamic Range Compressor Design — A Tutorial and Analysis*
+  (JAES, 2012).
+- Feedback styles detect on the output and keep their slope stable.
+- Lookahead delays the audio and takes a moving minimum of the wanted gain.
+- The oversampled gain is delayed to land with the upsampled audio, and the dry signal goes through
+  the same oversampler as the wet signal.
+
+`meson test` (the `comp` test) checks the static curves, the lookahead, the reported latency (and
+that bypass nulls against the delayed input), the null between wet and dry, TTM's crossovers and
+the stereo link modes, and that every style and character stays finite. It also reports their CPU
+use.
+
+The examples' interfaces share `examples/common`:
+
+- fonts, text, icons, knobs, the pop-up menu and modifier keys (`Ui.h`);
+- the queue of parameter edits sent to the host, and the state's stream helpers (`Clap.h`).
+
 ## Building
 
 Needs Meson, a C++20 compiler and, for the examples, Kay (`cz-kay`). CLAP's headers come from the
@@ -103,8 +161,8 @@ meson compile -C build
 meson install -C build     # the examples go to <libdir>/clap
 ```
 
-Or copy `build/examples/gain/audiobox-gain.clap` and `build/examples/eq/audiobox-eq.clap` to
-`~/.clap`.
+Or copy `build/examples/gain/audiobox-gain.clap`, `build/examples/eq/audiobox-eq.clap` and
+`build/examples/comp/audiobox-comp.clap` to `~/.clap`.
 
 Plug-ins find the header through pkg-config (`cz-audiobox`). In the
 [Cuarzo](https://github.com/CuarzoSoftware/Cuarzo) tree AudioBox is `subprojects/cz-audiobox`

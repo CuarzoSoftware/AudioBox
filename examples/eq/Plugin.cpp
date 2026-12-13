@@ -242,38 +242,14 @@ const clap_plugin_state_t State {
 
         const ViewSettings &v { self->view };
         text << "v " << v.analyzer << ' ' << v.range << ' ' << v.resolution << ' ' << v.speed << ' ' << v.tilt << ' ' << v.display << '\n';
-        const std::string data { text.str() };
-        size_t written { 0 };
-
-        while (written < data.size())
-        {
-            const int64_t n { stream->write(stream, data.data() + written, data.size() - written) };
-
-            if (n <= 0)
-                return false;
-
-            written += size_t(n);
-        }
-
-        return true;
+        return AB::WriteAll(stream, text.str());
     },
     .load = [](const clap_plugin_t *plugin, const clap_istream_t *stream) {
         Plugin *self { Self(plugin) };
         std::string data;
-        char buffer[4096];
 
-        for (;;)
-        {
-            const int64_t n { stream->read(stream, buffer, sizeof(buffer)) };
-
-            if (n < 0)
-                return false;
-
-            if (n == 0)
-                break;
-
-            data.append(buffer, size_t(n));
-        }
+        if (!AB::ReadAll(stream, data))
+            return false;
 
         std::istringstream text { data };
         std::string line;
@@ -421,6 +397,7 @@ const clap_plugin_t *Create(const clap_host_t *host)
     self->clap.init = [](const clap_plugin_t *plugin) {
         Plugin *self { Self(plugin) };
         self->hostParams = static_cast<const clap_host_params_t*>(self->host->get_extension(self->host, CLAP_EXT_PARAMS));
+        self->edits.setHost(self->host, self->hostParams);
         self->reportedLatency = self->engine.latency();
         return true;
     };
@@ -496,58 +473,13 @@ const clap_plugin_factory_t Factory {
 
 /* ------------------------------------- User interface edits -------------------------------------- */
 
-void Plugin::push(Edit::Type type, int param, double value) noexcept
-{
-    const uint32_t head { editsHead.load(std::memory_order_relaxed) };
-
-    if (head - editsTail.load(std::memory_order_acquire) == EditsSize)
-        return; // Nobody is processing: the parameter has the value anyway
-
-    edits[head % EditsSize] = { type, uint32_t(param), value };
-    editsHead.store(head + 1, std::memory_order_release);
-
-    if (hostParams)
-        hostParams->request_flush(host);
-}
-
-void Plugin::begin(int param) noexcept { push(Edit::Begin, param, params.get(param)); }
-void Plugin::end(int param) noexcept { push(Edit::End, param, params.get(param)); }
+void Plugin::begin(int param) noexcept { edits.push(AB::EditQueue::Begin, uint32_t(param), params.get(param)); }
+void Plugin::end(int param) noexcept { edits.push(AB::EditQueue::End, uint32_t(param), params.get(param)); }
 
 void Plugin::set(int param, double value) noexcept
 {
     params.set(param, value);
-    push(Edit::Value, param, params.get(param));
-}
-
-void Plugin::sendEdits(const clap_output_events_t *out) noexcept
-{
-    uint32_t tail { editsTail.load(std::memory_order_relaxed) };
-    const uint32_t head { editsHead.load(std::memory_order_acquire) };
-
-    for (; tail != head; tail++)
-    {
-        const Edit &edit { edits[tail % EditsSize] };
-
-        if (edit.type == Edit::Value)
-        {
-            clap_event_param_value_t e {};
-            e.header = { sizeof(e), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0 };
-            e.param_id = edit.param;
-            e.note_id = e.port_index = e.channel = e.key = -1;
-            e.value = edit.value;
-            out->try_push(out, &e.header);
-        }
-        else
-        {
-            clap_event_param_gesture_t e {};
-            e.header = { sizeof(e), 0, CLAP_CORE_EVENT_SPACE_ID,
-                         uint16_t(edit.type == Edit::Begin ? CLAP_EVENT_PARAM_GESTURE_BEGIN : CLAP_EVENT_PARAM_GESTURE_END), 0 };
-            e.param_id = edit.param;
-            out->try_push(out, &e.header);
-        }
-    }
-
-    editsTail.store(tail, std::memory_order_release);
+    edits.push(AB::EditQueue::Value, uint32_t(param), params.get(param));
 }
 
 }

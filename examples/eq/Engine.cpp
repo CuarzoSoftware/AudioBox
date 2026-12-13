@@ -638,7 +638,8 @@ void Oversampler::down(V2 *out, int frames) noexcept
 
 double Oversampler::Latency(double sampleRate, int stages) noexcept
 {
-    // Each stage delays (at its own rate) by its group delay twice (up and down), at low frequencies
+    // Each stage delays by its group delay at low frequencies, at its own rate (HIIR's figure covers
+    // the way up and the way down: measured, a 2x stage at 48 kHz delays 3.9 samples)
     double c[Coefs1], total { 0.0 };
     const int counts[3] { Coefs1, Coefs2, Coefs3 };
 
@@ -647,7 +648,7 @@ double Oversampler::Latency(double sampleRate, int stages) noexcept
         const int n { counts[stage - 1] };
         hiir::PolyphaseIir2Designer::compute_coefs_spec_order_tbw(c, n, Transition(sampleRate, stage));
         const double delay { hiir::PolyphaseIir2Designer::compute_group_delay(c, n, 1000.0 / (sampleRate * (1 << stage)), false) };
-        total += 2.0 * delay / double(1 << stage);
+        total += delay / double(1 << stage);
     }
 
     return total;
