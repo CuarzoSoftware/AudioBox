@@ -279,6 +279,65 @@ with the short-term loudness as a line.
 - the loudness meters against a known level, and the true peak meter against BS.1770's;
 - extreme settings stay finite. It also reports each style's CPU use.
 
+## Example: Delay
+
+`examples/delay`: AudioBox Delay, a tape delay laid out like FabFilter Timeless 3. Its delay display
+shows the tape itself: what was written to each channel scrolls from the write head to the taps,
+with the main tap and its repeats as bright lines. Its filter display shows up to six filters over
+the wet signal's spectrum.
+
+- **The delay**: two lines (left and right, or mid and side), free (5 ms to 2 s) or synced to the
+  host's tempo (1/64 to 4 bars, with an offset from 50 % to 200 % that catches dotted and triplet
+  values). The time can be panned, up to 400 % on one side. In Tape mode the read heads glide when
+  the time changes, so the pitch bends like a tape echo. Stretch mode crossfades to a second head
+  instead, so the pitch never changes.
+- **Feedback**: up to 200 %, held by an internal saturation. Feedback pan, cross feedback, polarity
+  per channel, ping-pong (from the left or the right), and Freeze, which loops what the tape holds.
+- **In the loop**, before the signal goes back on the tape:
+  - Drive (the input up to 18 dB hotter into the saturation; the loop's gain stays the
+    feedback's);
+  - Pitch, an octave down to an octave up, mirrored on the right if asked, in the loop (climbing
+    with each repeat) or after it. Its grains are lined up by cross-correlation, as WSOLA does, so
+    tones stay pure;
+  - Diffuse, from a blur to a reverb-like wash;
+  - Lo-Fi, a lower sample rate and fewer bits;
+  - the filters, serial, parallel or per channel. Low pass, high pass and band pass are resonant,
+    in ten styles that saturate; most can self-oscillate (Auto Mute Self-Osc stops that when the
+    input goes silent). Bell, shelf and notch are clean.
+- **Taps**: up to 15 more, each at a fraction of the delay time, with its own level and pan.
+- **Output**: Dynamics on the wet signal (gating below 0, pumping compression above), stereo width,
+  wet level and pan, mix, input and output gain and pan, bypass. No latency.
+- **Modulation**:
+  - two XLFOs, 16-step sequences with glide and curves, free or synced;
+  - an envelope generator, triggered by the input, the side chain or MIDI notes;
+  - an envelope follower (envelope or transient);
+  - a MIDI source (velocity, pitch bend, mod wheel, aftertouch, any controller);
+  - an XY pad or slider.
+
+  They drive up to 32 slots, connected by dragging a source's handle onto a control.
+
+The interface:
+- **Delay display**: drag the main tap's line to set the delay time.
+- **Taps**: with TAPS on, double click to add a tap, drag it (Ctrl: its pan), and Alt click to
+  remove it.
+- **Filter display**: double click to add a filter. Where you click sets the shape: a high pass at
+  the left edge, a low pass at the right, a notch at the bottom, a bell elsewhere. Drag a filter's
+  dot (Ctrl: its pan). The wheel sets its Q (low and high pass: the slope). Alt click switches it
+  off, right click opens its menu, and Delete removes it.
+
+`meson test` (the `delay` test) checks:
+
+- echoes land at the delay time (free, synced with an offset, panned) at the feedback's level;
+  ping-pong, cross feedback and polarity send them where they say;
+- Freeze repeats the loop exactly; Mix at 0 % and Bypass give the input back; 200 % feedback stays
+  bounded; Drive at 100 % leaves the loop's gain alone;
+- Tape bends the pitch while the time changes and Stretch doesn't; Pitch shifts by its semitones;
+  with Pitch on, the echo still lands at the delay time;
+- each filter shape, measured in the loop, matches the response the display draws; a resonant style
+  self-oscillates at the top of Q, and Auto Mute stops it;
+- extra taps, an XLFO on the time, the EG from MIDI, mid/side and width;
+- every effect on at once, while it moves, stays finite. It also reports the CPU use.
+
 The examples' interfaces share `examples/common`:
 
 - fonts, text, icons, knobs, the pop-up menu and modifier keys (`Ui.h`);
@@ -297,7 +356,8 @@ meson install -C build     # the examples go to <libdir>/clap
 
 Or copy `build/examples/gain/audiobox-gain.clap`, `build/examples/eq/audiobox-eq.clap`,
 `build/examples/comp/audiobox-comp.clap`, `build/examples/sat/audiobox-sat.clap`,
-`build/examples/verb/audiobox-verb.clap` and `build/examples/limit/audiobox-limit.clap` to `~/.clap`.
+`build/examples/verb/audiobox-verb.clap`, `build/examples/limit/audiobox-limit.clap` and
+`build/examples/delay/audiobox-delay.clap` to `~/.clap`.
 
 Plug-ins find the header through pkg-config (`cz-audiobox`). In the
 [Cuarzo](https://github.com/CuarzoSoftware/Cuarzo) tree AudioBox is `subprojects/cz-audiobox`
