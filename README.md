@@ -343,6 +343,71 @@ The examples' interfaces share `examples/common`:
 - fonts, text, icons, knobs, the pop-up menu and modifier keys (`Ui.h`);
 - the queue of parameter edits sent to the host, and the state's stream helpers (`Clap.h`).
 
+## Example: Piano
+
+`examples/piano`: AudioBox Piano, a sampled grand piano. It plays the
+[Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano): a Yamaha C5
+recorded by Alexander Holm, sampled in minor thirds with 16 velocity layers, chromatic hammer
+noises, three layers of string resonance and pedal noises. The samples are licensed under
+[CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/), and the interface credits them.
+
+**The samples aren't part of AudioBox.** The first time its interface opens, the plug-in downloads them, with a progress bar on the piano: 641 FLAC
+files, 748 MB, from the repository pinned to one commit, with every file's size checked. They go
+into `$XDG_DATA_HOME/audiobox/salamander-grand-piano-v3` (or `$AUDIOBOX_PIANO_SAMPLES`), once for
+every instance. The download uses the system's libcurl, loaded at run time, or the `curl` command
+if libcurl is missing. If it's interrupted, the next one picks up where it stopped. FLAC is decoded
+with [dr_flac](https://github.com/mackron/dr_libs) (`third_party/dr_libs`).
+
+- **Streaming**: each note's first 16384 frames, and the short samples whole, are kept in memory as
+  16-bit frames scaled to the sample's peak (about 73 MB). A thread decodes the rest of each playing
+  note from its file into the voice's ring, ahead of it. If the disk falls behind, the voice waits
+  and the underrun is counted. When the host renders offline (CLAP's render extension), the
+  processing waits for the disk instead.
+- **Touch**: the layer comes from the velocity, as in Salamander's SFZ. Dynamics is the SFZ's
+  amp_veltrack (73 %) and Touch is a velocity curve. Fast Attack starts each sample at its attack
+  (Jeff Learman's offsets), which removes up to 55 ms of lead-in.
+- **Dampers**: a key's strings ring while it's held. The sustain pedal (CC 64) lifts all the
+  dampers; between half and full pedal they touch the strings gradually (half pedaling). The
+  sostenuto (CC 66) holds the dampers of the keys that were down when it went down. The keys from
+  F#6 up have no dampers. When a damper falls, the strings stop over Release.
+- **Una corda** (CC 67): softer, on a lower layer.
+- **Noises**:
+  - the key's mechanism as it comes up (Hammers);
+  - the strings' resonance as their damper falls, in Salamander's three layers (Strings);
+  - the sustain pedal going down and coming up (Pedals).
+
+  Each one fades with how long the note was held (the SFZ's rt_decay).
+- **Sympathetic resonance**: 88 string models whose dampers follow the keys and pedals. The rest of
+  the piano's sound excites them; a string's own note doesn't.
+- **Repeated notes**: the string's previous sound fades over half a second.
+- **Polyphony**: when the limit is reached, the quietest notes give way.
+- **Tuning**: A4 from 415 to 466 Hz, Transpose of up to an octave either way, and Natural or
+  Retuned (Markus Fiedler's corrections).
+- **Output**: Brightness (a high shelf), stereo width, the player's or the audience's perspective,
+  and volume.
+
+The interface draws a grand piano, seen from the bench: the case, the gilded plate, the strings
+(the copper bass strings crossing over the rest) and the dampers. Strings glow and shake as their
+notes sound, and the dampers lift with the keys and the sustain pedal. The knobs are grouped by
+what they change: touch, dampers, noises, tone, tuning and output. The keys light up as they sound;
+click a key to play it (lower on the key is louder) or drag across the keys. The lyre's pedals show
+how far down they are; click one to hold it down.
+
+`meson test` (the `piano` test) works on made-up samples: sines whose pitch and level show which
+sample played. It checks:
+
+- the pitch of every key (a region's sample pitched up to a semitone), at 48 and 44.1 kHz;
+- that playback doesn't break where the stream takes over from memory;
+- the velocity layers and Dynamics;
+- the dampers, half pedaling, the sostenuto, and the undamped top keys;
+- which noises play when;
+- repeated notes, the polyphony limit, Tune, Transpose, Retuned, and Fast Attack;
+- the stereo settings, Brightness, and the sympathetic resonance's level and decay;
+- all 88 keys at once, with their CPU use.
+
+When the samples are installed, it also loads them and plays the real piano, including a real-time
+run with over 100 voices that must not underrun. `piano-test --download` downloads them first.
+
 ## Building
 
 Needs Meson, a C++20 compiler and, for the examples, Kay (`cz-kay`). CLAP's headers come from the
@@ -356,8 +421,8 @@ meson install -C build     # the examples go to <libdir>/clap
 
 Or copy `build/examples/gain/audiobox-gain.clap`, `build/examples/eq/audiobox-eq.clap`,
 `build/examples/comp/audiobox-comp.clap`, `build/examples/sat/audiobox-sat.clap`,
-`build/examples/verb/audiobox-verb.clap`, `build/examples/limit/audiobox-limit.clap` and
-`build/examples/delay/audiobox-delay.clap` to `~/.clap`.
+`build/examples/verb/audiobox-verb.clap`, `build/examples/limit/audiobox-limit.clap`,
+`build/examples/delay/audiobox-delay.clap` and `build/examples/piano/audiobox-piano.clap` to `~/.clap`.
 
 Plug-ins find the header through pkg-config (`cz-audiobox`). In the
 [Cuarzo](https://github.com/CuarzoSoftware/Cuarzo) tree AudioBox is `subprojects/cz-audiobox`
@@ -369,5 +434,7 @@ Hosts: [Levels Pro](https://github.com/CuarzoSoftware/Levels-Pro).
 
 AudioBox is licensed under the GNU Lesser General Public License 2.1 (see `LICENSE`). CLAP's
 headers in `third_party/clap` are MIT licensed (see `third_party/clap/LICENSE`), PFFFT
-(`third_party/pffft`) is under a BSD-like license (see `third_party/pffft/LICENSE.txt`) and HIIR
-(`third_party/hiir`) under the WTFPL (see `third_party/hiir/hiir/license.txt`).
+(`third_party/pffft`) is under a BSD-like license (see `third_party/pffft/LICENSE.txt`), HIIR
+(`third_party/hiir`) under the WTFPL (see `third_party/hiir/hiir/license.txt`) and dr_flac
+(`third_party/dr_libs`) is public domain or MIT-0 (see the end of `dr_flac.h`). The Salamander Grand
+Piano's samples, which AudioBox Piano downloads, are Alexander Holm's, under CC-BY 3.0.
