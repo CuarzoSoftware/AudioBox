@@ -198,6 +198,49 @@ The interface:
 - an LFO on a band's level moves the output;
 - every style stays finite, oversampled or not. It also reports their CPU use.
 
+## Example: Verb
+
+`examples/verb`: AudioBox Verb, an algorithmic reverb laid out like FabFilter Pro-R 2. Its display
+shows the spectrum, the decay rate EQ (blue) and the post EQ (yellow).
+
+- **The reverb**: a feedback delay network of 16 modulated lines mixed by a Hadamard matrix. Each
+  line's absorption filter removes exactly what the decay time asks for at each frequency. It is a
+  gain and ten octave bells, fitted with an interaction matrix (after Välimäki and Liski's
+  "Accurate Cascade Graphic Equalizer" and Prawda, Schlecht and Välimäki's "Improved Reverberation
+  Time Control for Feedback Delay Networks"). The decay the display draws is the decay you hear.
+- **Styles**: Modern (clean and dense), Vintage (band-limited, more modulation, a little grit) and
+  Plate (allpasses in the loop, dense from the start, no early reflections).
+- **Controls**:
+  - Space: the room (from a small room to a cathedral) and its decay, from 0.2 to 10 seconds.
+  - Decay Rate: 25 % to 400 % of that decay.
+  - Predelay: up to 500 ms, or synced to the host's tempo (1/4 to 1/32), with an offset.
+  - Character: from transparent to a chorus-like movement, with more early reflections.
+  - Brightness: the balance between the low and the high decay.
+  - Distance: close and bright early reflections, or a later, more diffuse build-up.
+  - Thickness: denser diffusion and saturation in the loop.
+  - Stereo Width (0 to 150 %), Ducking under the input, Auto Gate (with a hold time), Freeze and
+    Mix.
+- **Decay rate EQ**: six bands (bell, shelves, notch) that set the decay per frequency.
+- **Post EQ**: six of AudioBox EQ's bands on the reverb (cuts, shelves, bells and more, each on
+  stereo, left, right, mid or side), with an optional automatic gain.
+- **Analyzer**: the reverb and the output, or the input and the output. The reverb's spectrum falls
+  as fast as the reverb decays at each frequency.
+- **Global**: input and output gain, output pan, bypass. No latency.
+
+The interface: click the blue line to add a decay rate band there, and double click elsewhere to
+add a post EQ band. Drag a band's dot, use the wheel over it for its Q (a cut's slope), Alt click it
+to switch it off, right click it for its shape, and press Delete to remove the selected band.
+
+`meson test` (the `verb` test) checks:
+
+- the decay time measured per frequency (Schroeder's backward integration) follows the one drawn,
+  for each style, with Decay Rate, Brightness and decay rate EQ bands;
+- Mix at 0 % and Bypass give the input back;
+- the predelay, free and synced, delays the reverb's start;
+- Freeze holds the tail, Width at 0 % is mono, ducking lowers the reverb under the input, and the
+  auto gate cuts it after its hold time;
+- extreme settings, moving while they play, stay finite. It also reports each style's CPU use.
+
 The examples' interfaces share `examples/common`:
 
 - fonts, text, icons, knobs, the pop-up menu and modifier keys (`Ui.h`);
@@ -215,7 +258,8 @@ meson install -C build     # the examples go to <libdir>/clap
 ```
 
 Or copy `build/examples/gain/audiobox-gain.clap`, `build/examples/eq/audiobox-eq.clap`,
-`build/examples/comp/audiobox-comp.clap` and `build/examples/sat/audiobox-sat.clap` to `~/.clap`.
+`build/examples/comp/audiobox-comp.clap`, `build/examples/sat/audiobox-sat.clap` and
+`build/examples/verb/audiobox-verb.clap` to `~/.clap`.
 
 Plug-ins find the header through pkg-config (`cz-audiobox`). In the
 [Cuarzo](https://github.com/CuarzoSoftware/Cuarzo) tree AudioBox is `subprojects/cz-audiobox`
