@@ -241,6 +241,44 @@ to switch it off, right click it for its shape, and press Delete to remove the s
   auto gate cuts it after its hold time;
 - extreme settings, moving while they play, stay finite. It also reports each style's CPU use.
 
+## Example: Limit
+
+`examples/limit`: AudioBox Limit, a mastering limiter laid out like FabFilter Pro-L 2. Its display
+scrolls the input, the output and the gain reduction (red, from the top, with its peaks labelled),
+with the short-term loudness as a line.
+
+- **The limiter**: two stages. A release stage follows the level with the style's attack and
+  release, and a transient stage catches what is left within the lookahead: a running maximum over
+  the lookahead window smoothed by two box filters, so its gain is already down when the peak
+  arrives and the output never passes the ceiling (after Signalsmith Audio's article on lookahead
+  limiters).
+- **Styles**: Transparent, Punchy, Dynamic, Allround, Aggressive, Modern, Bus and Safe. Each sets
+  how much each stage does, how fast it releases, whether the release adapts to the material and
+  how much it clips.
+- **Controls**: Gain (Alt dragging lowers Output by the same amount), Output (the ceiling), Lookahead
+  (0 to 5 ms), Attack, Release, and Channel Link for transients and for the release.
+- **True Peak Limiting**: a second limiter on the 4× interpolated signal (ITU-R BS.1770's filter),
+  so the true peak a BS.1770 meter reads stays at the ceiling.
+- **Oversampling** (off, 2×, 4×, 8×), Filter DC, Side Chain triggering from the second input,
+  Unity Gain (listen at the input's level) and Audition (hear only what the limiter removes).
+- **Dither**: TPDF dither to 24, 22, 20, 18 or 16 bits with Basic, Optimized or Weighted noise
+  shaping.
+- **Meters**: peak and RMS levels with holds, the gain reduction, the 16/32/48 dB or K-12/K-14/K-20
+  scales, or loudness (BS.1770 and EBU Tech 3342): momentary, short term, integrated, range and
+  true peak, against a target (-9, -14, -23 or -24 LUFS). Click a readout to reset it.
+- **Global**: bypass. The latency is constant for each oversampling and true peak setting, and
+  reported to the host.
+
+`meson test` (the `limit` test) checks:
+
+- the sample peak never passes the ceiling, for every style, oversampling and lookahead;
+- with True Peak Limiting, the BS.1770 true peak stays at the ceiling, for loud and bright material
+  and for a sine at a quarter of the sample rate;
+- the reported latency is the measured one, and under the ceiling the output is the input;
+- Unity Gain, Audition, Bypass and dither (on the 16-bit grid);
+- the loudness meters against a known level, and the true peak meter against BS.1770's;
+- extreme settings stay finite. It also reports each style's CPU use.
+
 The examples' interfaces share `examples/common`:
 
 - fonts, text, icons, knobs, the pop-up menu and modifier keys (`Ui.h`);
@@ -258,8 +296,8 @@ meson install -C build     # the examples go to <libdir>/clap
 ```
 
 Or copy `build/examples/gain/audiobox-gain.clap`, `build/examples/eq/audiobox-eq.clap`,
-`build/examples/comp/audiobox-comp.clap`, `build/examples/sat/audiobox-sat.clap` and
-`build/examples/verb/audiobox-verb.clap` to `~/.clap`.
+`build/examples/comp/audiobox-comp.clap`, `build/examples/sat/audiobox-sat.clap`,
+`build/examples/verb/audiobox-verb.clap` and `build/examples/limit/audiobox-limit.clap` to `~/.clap`.
 
 Plug-ins find the header through pkg-config (`cz-audiobox`). In the
 [Cuarzo](https://github.com/CuarzoSoftware/Cuarzo) tree AudioBox is `subprojects/cz-audiobox`
