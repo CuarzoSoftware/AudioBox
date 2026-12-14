@@ -408,6 +408,69 @@ sample played. It checks:
 When the samples are installed, it also loads them and plays the real piano, including a real-time
 run with over 100 voices that must not underrun. `piano-test --download` downloads them first.
 
+## Example: Drums
+
+`examples/drums`: AudioBox Drums, a sampled acoustic drum kit. It plays
+[DRSKit](https://github.com/sfzinstruments/DrumGizmo.DRSKit), recorded by the
+[DrumGizmo](https://drumgizmo.org) team with DRSDrums (Lars Muldjord, Bent Bisballe Nyeng and
+others): a kick, a snare, three toms, a hi-hat, a ride and two crashes, 463 hits in 35 articulations
+(sticks and brushes), each recorded by 13 microphones. The kit is licensed under
+[CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/), and the interface credits it.
+
+One `audiobox-drums.clap` holds two plug-ins:
+
+- **AudioBox Drums** (`org.cuarzo.audiobox.drums`): one stereo output, the full mix.
+- **AudioBox Drums (Multi-Output)** (`org.cuarzo.audiobox.drums.multi`): 11 stereo outputs, one
+  per microphone group, for mixing the kit on separate tracks: Overheads (the main port), Kick In,
+  Kick Out, Snare Top, Snare Bottom, Tom 1, Tom 2, Tom 3, Hi-Hat, Ride and Room. Each close
+  microphone is panned within its port where its piece is (hi-hat left, ride right, the toms from
+  left to right), and the overheads and room are stereo, so the ports add up to the stereo mix.
+
+**The kit isn't part of AudioBox.** The first time its interface opens, the plug-in downloads it,
+with a progress bar on the kit: 6019 FLAC files, 754 MB, from the repository pinned to one commit,
+with every file's size checked, into `$XDG_DATA_HOME/audiobox/drskit` (or
+`$AUDIOBOX_DRUMS_SAMPLES`), once for every instance. As with the piano, it uses the system's libcurl
+or the `curl` command, and an interrupted download picks up where it stopped. Then it prepares the
+kit once: every file is decoded into one cache of 16-bit frames (each file scaled to its peak, its
+silent tail cut), with an index that holds every hit's loudness. The FLAC files are deleted after
+that; the kit's license and README stay. If the cache is missing or doesn't match, the kit is
+downloaded again.
+
+- **Playback**: loading reads the cache through once and maps it. The first 4096 frames of every
+  file stay in memory, and a thread touches what each playing hit needs next. The kit's 44.1 kHz
+  recordings are resampled to the host's rate (Hermite).
+- **Velocity**, as in DrumGizmo: each hit's loudness is measured (the RMS of its first 30 ms on its
+  own microphones, the overheads for the crashes). Velocity asks for a loudness between the
+  articulation's softest and loudest hits. One of the few nearest hits is picked at random, never
+  the one played last, and a gain of up to 3 dB brings it to the loudness asked for. Dynamics scales
+  how far velocity reaches; Humanize varies it a little.
+- **Pieces**: like Logic's Drum Kit Designer, each piece has its Tune (±12 semitones), Dampen
+  (shortens its ring) and Gain. A piece hit again lets its previous sound go: quickly for the drums,
+  slowly for the cymbals. Closing the hi-hat (closed or pedal) chokes an open one in about 40 ms.
+  Note chokes and polyphonic aftertouch grab the cymbals.
+- **Microphones**: the level of each close microphone group, the overheads and the room (with their
+  width), and Leak: how much the close microphones hear of the other pieces.
+- **Keys**: General MIDI. 36 kick (35 muted), 38 snare (40 muted, 37 side stick), 48/50 Tom 1,
+  45/47 Tom 2, 41/43 Tom 3; hi-hat 42 closed, 22 closed edge, 44 pedal, 23 half open, 46 open,
+  26 open tip; ride 51, 59 edge, 53 bell, 66 bell edge, 63 muted, 73 chain, 70 bell chain; crashes
+  49 and 57 (55 and 52 their tips). Brushes: 71 snare, 69 swirl, 72/74/76 toms, 64/65 hi-hat
+  closed/open, 67 ride, 60/62 crashes. The plug-in names its keys (CLAP's note-name extension).
+- **Level**: a hard groove peaks near -3 dBFS at the default settings.
+
+The interface draws the kit on a stage: the kick with its logo head, the snare, the toms, the
+hi-hat, the ride and two crashes, with chrome hardware and bronze cymbals. Pieces light up and shake
+as they sound. Click a piece to play it (the middle is louder; the snare's rim is a side stick, the
+ride's bell its bell; Shift opens the hi-hat, Alt plays its pedal); the piece clicked is the one
+the side panel edits, next to the microphones and the kit's settings.
+
+`meson test` (the `drums` test) works on a made-up kit: sines whose level shows which hit played and
+whose microphones show which piece. It checks the ports (a snare is mostly on Snare Top, the ports
+add up to the stereo mix), that velocity picks louder hits, Dynamics, that the same hit never plays
+twice in a row, the hi-hat's choke and note chokes, the pitch at 48 kHz and with Tune, Dampen, the
+voice limit, and random notes and settings for NaNs. When the kit is installed, it also plays every
+key of the real kit, checks the microphones, and renders a hard groove, timing it.
+`drums-test --download` downloads and prepares the kit first.
+
 ## Building
 
 Needs Meson, a C++20 compiler and, for the examples, Kay (`cz-kay`). CLAP's headers come from the
@@ -422,7 +485,8 @@ meson install -C build     # the examples go to <libdir>/clap
 Or copy `build/examples/gain/audiobox-gain.clap`, `build/examples/eq/audiobox-eq.clap`,
 `build/examples/comp/audiobox-comp.clap`, `build/examples/sat/audiobox-sat.clap`,
 `build/examples/verb/audiobox-verb.clap`, `build/examples/limit/audiobox-limit.clap`,
-`build/examples/delay/audiobox-delay.clap` and `build/examples/piano/audiobox-piano.clap` to `~/.clap`.
+`build/examples/delay/audiobox-delay.clap`, `build/examples/piano/audiobox-piano.clap` and
+`build/examples/drums/audiobox-drums.clap` to `~/.clap`.
 
 Plug-ins find the header through pkg-config (`cz-audiobox`). In the
 [Cuarzo](https://github.com/CuarzoSoftware/Cuarzo) tree AudioBox is `subprojects/cz-audiobox`
@@ -437,4 +501,5 @@ headers in `third_party/clap` are MIT licensed (see `third_party/clap/LICENSE`),
 (`third_party/pffft`) is under a BSD-like license (see `third_party/pffft/LICENSE.txt`), HIIR
 (`third_party/hiir`) under the WTFPL (see `third_party/hiir/hiir/license.txt`) and dr_flac
 (`third_party/dr_libs`) is public domain or MIT-0 (see the end of `dr_flac.h`). The Salamander Grand
-Piano's samples, which AudioBox Piano downloads, are Alexander Holm's, under CC-BY 3.0.
+Piano's samples, which AudioBox Piano downloads, are Alexander Holm's, under CC-BY 3.0. DRSKit, which
+AudioBox Drums downloads, is by the DrumGizmo team and DRSDrums (drumgizmo.org), under CC-BY 4.0.
