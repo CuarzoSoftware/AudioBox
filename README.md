@@ -479,7 +479,7 @@ system (`clap-devel`, `clap-dev`...) or, without them, from `third_party/clap`.
 ```sh
 meson setup build
 meson compile -C build
-meson install -C build     # the examples go to <libdir>/clap
+meson install -C build     # the examples go to <libdir>/clap (lib/clap on Debian's multiarch)
 ```
 
 Or copy `build/examples/gain/audiobox-gain.clap`, `build/examples/eq/audiobox-eq.clap`,
