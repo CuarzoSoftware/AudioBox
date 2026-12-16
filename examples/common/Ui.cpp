@@ -6,6 +6,7 @@
 
 #include "Ui.h"
 
+#include <CZ/AK/AKDraw.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZKeymap.h>
@@ -50,19 +51,12 @@ SkFont Font(float size, bool bold)
 
 float TextWidth(const std::string &text, const SkFont &font)
 {
-    return font.measureText(text.data(), text.size(), SkTextEncoding::kUTF8);
+    return AKDraw::TextWidth(text, font);
 }
 
 void Text(SkCanvas &c, const std::string &text, float x, float y, const SkFont &font, SkColor color, int align)
 {
-    SkPaint p;
-    p.setAntiAlias(true);
-    p.setColor(color);
-
-    if (align >= 0)
-        x -= TextWidth(text, font) * (align == 0 ? 0.5f : 1.f);
-
-    c.drawSimpleText(text.data(), text.size(), SkTextEncoding::kUTF8, x, y, font, p);
+    AKDraw::DrawText(c, text, x, y, font, color, align < 0 ? AKDraw::Align::Left : align == 0 ? AKDraw::Align::Center : AKDraw::Align::Right);
 }
 
 std::string Format(const char *format, double value)
