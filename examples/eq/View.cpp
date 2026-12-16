@@ -18,8 +18,7 @@
 
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
-#include <CZ/AK/Events/AKBakeEvent.h>
-#include <CZ/AK/Nodes/AKBakeable.h>
+#include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/CZMouseSettings.h>
@@ -85,11 +84,9 @@ SkColor BandColor(int band) noexcept { return BandColors[band % int(std::size(Ba
 
 /* --------------------------------------------- Canvas -------------------------------------------- */
 
-class Canvas final : public AKBakeable, public View
+class Canvas final : public AKCanvas, public View
 {
 public:
-    enum Changes { CHRedraw = AKBakeable::CHLast, CHLast };
-
     Canvas(Plugin &plugin, AKNode *parent) noexcept;
     ~Canvas() override;
 
@@ -100,7 +97,7 @@ public:
     }
 
 protected:
-    void bakeEvent(const AKBakeEvent &e) override;
+    void draw(SkCanvas &c, const SkSize &size) override;
     void pointerMoveEvent(const CZPointerMoveEvent &e) override;
     void pointerButtonEvent(const CZPointerButtonEvent &e) override;
     void pointerScrollEvent(const CZPointerScrollEvent &e) override;
@@ -111,8 +108,6 @@ private:
     enum class Drag { None, Node, Knob, Output, Scale };
     enum Knob { KnobFreq, KnobGain, KnobQ };
 
-    void redraw() noexcept { addChange(CHRedraw); }
-    SkPoint pointer() const noexcept;
     void tick() noexcept;
     void analyze() noexcept;
     void updateCurves() noexcept;
@@ -129,7 +124,6 @@ private:
     void layoutBar() noexcept;
 
     /* Drawing */
-    void draw(SkCanvas &c, float w, float h);
     void drawGrid(SkCanvas &c);
     void drawAnalyzer(SkCanvas &c);
     void drawCurves(SkCanvas &c);
@@ -198,7 +192,7 @@ std::unique_ptr<View> View::Make(Plugin &plugin, void *parent)
 }
 
 Canvas::Canvas(Plugin &plugin, AKNode *parent) noexcept :
-    AKBakeable(nullptr),
+    AKCanvas(nullptr),
     m_plugin(plugin),
     m_timer([this](CZTimer *timer) { tick(); timer->start(33); })
 {
@@ -217,12 +211,6 @@ Canvas::~Canvas()
     for (float *p : { m_fftIn, m_fftOut, m_fftWork })
         if (p)
             pffft_aligned_free(p);
-}
-
-SkPoint Canvas::pointer() const noexcept
-{
-    const SkPoint p { AKApp::Get()->pointer().pos() };
-    return { p.x() - SkIntToScalar(worldRect().x()), p.y() - SkIntToScalar(worldRect().y()) };
 }
 
 /* -------------------------------------------- Geometry ------------------------------------------- */
@@ -460,39 +448,23 @@ void Canvas::analyze() noexcept
 
 /* --------------------------------------------- Drawing ------------------------------------------- */
 
-void Canvas::bakeEvent(const AKBakeEvent &e)
+void Canvas::draw(SkCanvas &c, const SkSize &size)
 {
-    if (e.damage.isEmpty() && !e.changes.test(CHRedraw))
-        return;
+    const float w { size.width() }, h { size.height() };
 
-    const SkIRect full { SkIRect::MakeSize(worldRect().size()) };
-
-    if (full.isEmpty())
-        return;
-
-    if (float(full.width()) != m_w || float(full.height()) != m_h)
+    if (w != m_w || h != m_h)
     {
-        m_w = float(full.width());
-        m_h = float(full.height());
+        m_w = w;
+        m_h = h;
         updateCurves();
     }
 
-    auto pass { e.surface->beginPass() };
-    SkCanvas *c { pass->getCanvas() };
-    c->save();
-    c->clipIRect(full);
-    draw(*c, m_w, m_h);
-    c->restore();
-    e.damage.op(full, SkRegion::kUnion_Op);
-}
-
-void Canvas::draw(SkCanvas &c, float w, float h)
-{
     SkPaint bg;
     const SkPoint pts[2] { { 0.f, 0.f }, { 0.f, h } };
     const SkColor colors[2] { Top, Bottom };
     bg.setShader(SkGradientShader::MakeLinear(pts, colors, nullptr, 2, SkTileMode::kClamp));
     c.drawRect(SkRect::MakeWH(w, h), bg);
+    setOpaque();
 
     layoutBar();
     drawGrid(c);
@@ -797,7 +769,7 @@ void Canvas::drawPanel(SkCanvas &c)
     auto button = [&](SkRect rect, const std::string &label, bool enabled) {
         SkPaint bg;
         bg.setAntiAlias(true);
-        bg.setColor(rect.contains(pointer().x(), pointer().y()) && enabled ? ButtonHover : Button);
+        bg.setColor(rect.contains(pointerPos().x(), pointerPos().y()) && enabled ? ButtonHover : Button);
         c.drawRRect(SkRRect::MakeRectXY(rect, 6.f, 6.f), bg);
         Text(c, label, rect.left() + 9.f, rect.centerY() + 4.f, font, enabled ? TextBright : TextFaint);
 
@@ -1361,8 +1333,8 @@ bool Canvas::barPress(SkPoint p)
 
 void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
 {
-    AKBakeable::pointerMoveEvent(e);
-    const SkPoint p { pointer() };
+    AKCanvas::pointerMoveEvent(e);
+    const SkPoint p { pointerPos() };
     const bool fine { Shift() };
 
     switch (m_drag)
@@ -1445,8 +1417,8 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
 
 void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
 {
-    AKBakeable::pointerButtonEvent(e);
-    const SkPoint p { pointer() };
+    AKCanvas::pointerButtonEvent(e);
+    const SkPoint p { pointerPos() };
 
     if (!e.pressed)
     {
@@ -1556,12 +1528,12 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
 
 void Canvas::pointerScrollEvent(const CZPointerScrollEvent &e)
 {
-    AKBakeable::pointerScrollEvent(e);
+    AKCanvas::pointerScrollEvent(e);
 
     if (!e.hasY || m_drag != Drag::None)
         return;
 
-    const SkPoint p { pointer() };
+    const SkPoint p { pointerPos() };
     const double steps { e.axesDiscrete.y() != 0 ? -e.axesDiscrete.y() / 120.0 : -e.axes.y() / 10.0 };
     const bool fine { Shift() };
 
@@ -1610,7 +1582,7 @@ void Canvas::pointerScrollEvent(const CZPointerScrollEvent &e)
 
 void Canvas::pointerLeaveEvent(const CZPointerLeaveEvent &e)
 {
-    AKBakeable::pointerLeaveEvent(e);
+    AKCanvas::pointerLeaveEvent(e);
 
     if (m_hover >= 0 || m_hoverKnob >= 0 || m_hoverBar >= 0)
     {
@@ -1621,7 +1593,7 @@ void Canvas::pointerLeaveEvent(const CZPointerLeaveEvent &e)
 
 void Canvas::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
 {
-    AKBakeable::keyboardKeyEvent(e);
+    AKCanvas::keyboardKeyEvent(e);
 
     if (!e.isPressed)
         return;

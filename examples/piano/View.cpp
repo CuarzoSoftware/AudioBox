@@ -22,8 +22,7 @@
 
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
-#include <CZ/AK/Events/AKBakeEvent.h>
-#include <CZ/AK/Nodes/AKBakeable.h>
+#include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZTime.h>
 #include <CZ/Core/CZTimer.h>
@@ -362,18 +361,16 @@ StringLine StringOf(int key) noexcept
 
 /* --------------------------------------------- Canvas -------------------------------------------- */
 
-class Canvas final : public AKBakeable, public View
+class Canvas final : public AKCanvas, public View
 {
 public:
-    enum Changes { CHRedraw = AKBakeable::CHLast, CHLast };
-
     Canvas(Plugin &plugin, AKNode *parent) noexcept;
     ~Canvas() override;
 
     void refresh() noexcept override { redraw(); }
 
 protected:
-    void bakeEvent(const AKBakeEvent &e) override;
+    void draw(SkCanvas &c, const SkSize &size) override;
     void pointerMoveEvent(const CZPointerMoveEvent &e) override;
     void pointerButtonEvent(const CZPointerButtonEvent &e) override;
     void pointerScrollEvent(const CZPointerScrollEvent &e) override;
@@ -383,8 +380,6 @@ protected:
 private:
     enum class Drag { None, Knob, Keys };
 
-    void redraw() noexcept { addChange(CHRedraw); }
-    SkPoint pointer() const noexcept;
     void tick() noexcept;
     double get(int param) const noexcept { return m_plugin.params.get(param); }
     Library &library() noexcept { return m_plugin.engine.library(); }
@@ -402,7 +397,6 @@ private:
     int keyAt(SkPoint p, double *velocity) const noexcept;
 
     /* Drawing */
-    void draw(SkCanvas &c);
     void drawHeader(SkCanvas &c);
     void drawGroups(SkCanvas &c);
     void drawPiano(SkCanvas &c);
@@ -452,7 +446,7 @@ std::unique_ptr<View> View::Make(Plugin &plugin, void *parent)
 }
 
 Canvas::Canvas(Plugin &plugin, AKNode *parent) noexcept :
-    AKBakeable(nullptr),
+    AKCanvas(nullptr),
     m_plugin(plugin),
     m_timer([this](CZTimer *timer) { tick(); timer->start(33); })
 {
@@ -475,12 +469,6 @@ Canvas::~Canvas()
     for (int p = 0; p < 3; p++)
         if (m_pedalHeld[p])
             m_plugin.engine.uiPedal(p, 0.0);
-}
-
-SkPoint Canvas::pointer() const noexcept
-{
-    const SkPoint p { AKApp::Get()->pointer().pos() };
-    return { p.x() - SkIntToScalar(worldRect().x()), p.y() - SkIntToScalar(worldRect().y()) };
 }
 
 void Canvas::tick() noexcept
@@ -733,33 +721,14 @@ void Canvas::arrange() noexcept
 
 /* -------------------------------------------- Drawing -------------------------------------------- */
 
-void Canvas::bakeEvent(const AKBakeEvent &e)
+void Canvas::draw(SkCanvas &c, const SkSize &size)
 {
-    if (e.damage.isEmpty() && !e.changes.test(CHRedraw))
-        return;
-
-    const SkIRect full { SkIRect::MakeSize(worldRect().size()) };
-
-    if (full.isEmpty())
-        return;
-
-    m_w = float(full.width());
-    m_h = float(full.height());
-
-    auto pass { e.surface->beginPass() };
-    SkCanvas *c { pass->getCanvas() };
-    c->save();
-    c->clipIRect(full);
-    draw(*c);
-    c->restore();
-    e.damage.op(full, SkRegion::kUnion_Op);
-}
-
-void Canvas::draw(SkCanvas &c)
-{
+    m_w = size.width();
+    m_h = size.height();
     arrange();
 
     c.drawRect(SkRect::MakeWH(m_w, m_h), Linear({ 0.f, 0.f }, { 0.f, m_h }, Top, Bottom));
+    setOpaque();
 
     // A warm light from above, on the piano
     {
@@ -1542,9 +1511,9 @@ void Canvas::press(const Control &control, SkPoint p)
 
 void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
 {
-    AKBakeable::pointerMoveEvent(e);
+    AKCanvas::pointerMoveEvent(e);
     arrange();
-    const SkPoint p { pointer() };
+    const SkPoint p { pointerPos() };
 
     switch (m_drag)
     {
@@ -1587,9 +1556,9 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
 
 void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
 {
-    AKBakeable::pointerButtonEvent(e);
+    AKCanvas::pointerButtonEvent(e);
     arrange();
-    const SkPoint p { pointer() };
+    const SkPoint p { pointerPos() };
 
     if (!e.pressed)
     {
@@ -1645,13 +1614,13 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
 
 void Canvas::pointerScrollEvent(const CZPointerScrollEvent &e)
 {
-    AKBakeable::pointerScrollEvent(e);
+    AKCanvas::pointerScrollEvent(e);
 
     if (!e.hasY || m_drag != Drag::None || m_menu.isOpen())
         return;
 
     arrange();
-    const SkPoint p { pointer() };
+    const SkPoint p { pointerPos() };
     const double steps { e.axesDiscrete.y() != 0 ? -e.axesDiscrete.y() / 120.0 : -e.axes.y() / 10.0 };
 
     if (const int index { controlAt(p) }; index >= 0 && m_controls[size_t(index)].kind == Control::Knob)
@@ -1665,7 +1634,7 @@ void Canvas::pointerScrollEvent(const CZPointerScrollEvent &e)
 
 void Canvas::pointerLeaveEvent(const CZPointerLeaveEvent &e)
 {
-    AKBakeable::pointerLeaveEvent(e);
+    AKCanvas::pointerLeaveEvent(e);
     m_hover = -1;
     m_hoverKey = -1;
     redraw();
@@ -1673,7 +1642,7 @@ void Canvas::pointerLeaveEvent(const CZPointerLeaveEvent &e)
 
 void Canvas::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
 {
-    AKBakeable::keyboardKeyEvent(e);
+    AKCanvas::keyboardKeyEvent(e);
 
     if (e.isPressed && e.code == KEY_ESC)
     {

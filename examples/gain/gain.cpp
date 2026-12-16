@@ -13,8 +13,7 @@
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
 #include <CZ/AK/CZKayVersion.h>
-#include <CZ/AK/Events/AKBakeEvent.h>
-#include <CZ/AK/Nodes/AKBakeable.h>
+#include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/AK/Nodes/AKContainer.h>
 #include <CZ/AK/Nodes/AKText.h>
 #include <CZ/Core/CZCore.h>
@@ -180,51 +179,13 @@ void Gain::handleEvent(const clap_event_header_t *event) noexcept
 
 /* ------------------------------------------ The view ------------------------------------------- */
 
-/// A node drawn with Skia only when it changes (Kay keeps the result in a texture).
-class Drawn : public AKBakeable
-{
-public:
-    enum Changes { CHRedraw = AKBakeable::CHLast, CHLast };
-    using AKBakeable::AKBakeable;
-    void redraw() noexcept { addChange(CHRedraw); }
-
-protected:
-    virtual void draw(SkCanvas &c, SkScalar w, SkScalar h) = 0;
-
-    void bakeEvent(const AKBakeEvent &e) override
-    {
-        if (e.damage.isEmpty() && !e.changes.test(CHRedraw))
-            return;
-
-        const SkIRect full { SkIRect::MakeSize(worldRect().size()) };
-
-        if (full.isEmpty())
-            return;
-
-        auto pass { e.surface->beginPass() };
-        SkCanvas *c { pass->getCanvas() };
-        c->save();
-        c->clipIRect(full);
-        c->clear(SK_ColorTRANSPARENT);
-        draw(*c, SkIntToScalar(full.width()), SkIntToScalar(full.height()));
-        c->restore();
-        e.damage.op(full, SkRegion::kUnion_Op);
-    }
-
-    SkPoint pointer() const noexcept
-    {
-        const SkPoint p { AKApp::Get()->pointer().pos() };
-        return { p.x() - SkIntToScalar(worldRect().x()), p.y() - SkIntToScalar(worldRect().y()) };
-    }
-};
-
 constexpr SkColor Accent { 0xFF3D9BFF };
 
 /// Turned by dragging up and down (Shift: finer), the wheel, a double click resets it.
-class Knob final : public Drawn
+class Knob final : public AKCanvas
 {
 public:
-    explicit Knob(Gain &gain, AKNode *parent) noexcept : Drawn(parent), m_gain(gain)
+    explicit Knob(Gain &gain, AKNode *parent) noexcept : AKCanvas(parent), m_gain(gain)
     {
         layout().setWidth(116.f);
         layout().setHeight(116.f);
@@ -234,11 +195,12 @@ public:
     std::function<void()> onChanged;
 
 protected:
-    void draw(SkCanvas &c, SkScalar w, SkScalar h) override
+    void draw(SkCanvas &c, const SkSize &size) override
     {
-        const SkScalar size { std::min(w, h) };
+        const SkScalar w { size.width() }, h { size.height() };
+        const SkScalar side { std::min(w, h) };
         const SkPoint center { w / 2.f, h / 2.f };
-        const SkScalar radius { size / 2.f - 8.f };
+        const SkScalar radius { side / 2.f - 8.f };
         const SkRect arc { SkRect::MakeLTRB(center.x() - radius, center.y() - radius, center.x() + radius, center.y() + radius) };
         const SkScalar t { SkScalar(ToKnob(m_gain.db.load())) };
         const SkScalar zero { SkScalar(ToKnob(0.0)) };
@@ -276,7 +238,7 @@ protected:
 
     void pointerButtonEvent(const CZPointerButtonEvent &e) override
     {
-        Drawn::pointerButtonEvent(e);
+        AKCanvas::pointerButtonEvent(e);
 
         if (e.button != BTN_LEFT)
             return;
@@ -305,7 +267,7 @@ protected:
 
         m_lastPress = now;
         m_dragging = true;
-        m_from = pointer().y();
+        m_from = pointerPos().y();
         m_fromDb = m_gain.db.load();
         m_gain.edit(UiEdit::Begin, m_fromDb);
 
@@ -317,13 +279,13 @@ protected:
 
     void pointerMoveEvent(const CZPointerMoveEvent &e) override
     {
-        Drawn::pointerMoveEvent(e);
+        AKCanvas::pointerMoveEvent(e);
 
         if (!m_dragging)
             return;
 
         // 200 points for the whole range, ten times finer with Shift
-        const SkScalar y { pointer().y() };
+        const SkScalar y { pointerPos().y() };
         const auto keymap { CZCore::Get()->keymap() };
         const bool fine { keymap && (keymap->pressedKeys().contains(KEY_LEFTSHIFT) || keymap->pressedKeys().contains(KEY_RIGHTSHIFT)) };
         const double t { ToKnob(m_fromDb) + double(m_from - y) / (fine ? 2000.0 : 200.0) };
@@ -332,7 +294,7 @@ protected:
 
     void pointerScrollEvent(const CZPointerScrollEvent &e) override
     {
-        Drawn::pointerScrollEvent(e);
+        AKCanvas::pointerScrollEvent(e);
 
         if (!e.hasY || m_dragging)
             return;
@@ -367,10 +329,10 @@ private:
 };
 
 /// The output level of both channels, in dB (-60 to +6), falling slowly.
-class Meter final : public Drawn
+class Meter final : public AKCanvas
 {
 public:
-    explicit Meter(AKNode *parent) noexcept : Drawn(parent)
+    explicit Meter(AKNode *parent) noexcept : AKCanvas(parent)
     {
         layout().setWidth(22.f);
         layout().setHeight(116.f);
@@ -398,8 +360,9 @@ public:
     }
 
 protected:
-    void draw(SkCanvas &c, SkScalar w, SkScalar h) override
+    void draw(SkCanvas &c, const SkSize &size) override
     {
+        const SkScalar w { size.width() }, h { size.height() };
         SkPaint p;
         p.setAntiAlias(true);
         const SkScalar barW { (w - 2.f) / 2.f };
