@@ -338,9 +338,10 @@ The interface:
 - extra taps, an XLFO on the time, the EG from MIDI, mid/side and width;
 - every effect on at once, while it moves, stays finite. It also reports the CPU use.
 
-The examples' interfaces share `examples/common`:
+The examples share `examples/common`:
 
-- fonts, text, icons, knobs, the pop-up menu and modifier keys (`Ui.h`);
+- what every plug-in does: its CLAP functions, parameter edits and saved state (`Plugin.h`);
+- fonts, text, icons, knobs and the pop-up menu (`Ui.h`);
 - the queue of parameter edits sent to the host, and the state's stream helpers (`Clap.h`).
 
 ## Example: Piano

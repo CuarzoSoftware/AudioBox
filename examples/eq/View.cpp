@@ -18,10 +18,10 @@
 
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
+#include <CZ/AK/AKFineDrag.h>
 #include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZKeymap.h>
-#include <CZ/Core/CZMouseSettings.h>
 #include <CZ/Core/CZTime.h>
 #include <CZ/Core/CZTimer.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
@@ -148,7 +148,7 @@ private:
     void setShape(int band, Shape shape) noexcept;
     bool panelPress(SkPoint p);
     bool barPress(SkPoint p);
-    void knobDrag(int knob, float dy, bool fine) noexcept;
+    void knobDrag(int knob) noexcept;
     int knobAt(SkPoint p) const noexcept;
 
     Plugin &m_plugin;
@@ -174,9 +174,8 @@ private:
     int m_selected { -1 }, m_hover { -1 }, m_hoverKnob { -1 }, m_hoverBar { -1 };
     Drag m_drag { Drag::None };
     int m_dragKnob { -1 };
-    SkPoint m_dragFrom {};
+    AKFineDrag m_dragged;
     double m_dragFreq { 0.0 }, m_dragGain { 0.0 }, m_dragQ { 0.0 }, m_dragValue { 0.0 };
-    UInt64 m_lastPress { 0 };
     SkPoint m_lastPressAt {};
     Menu m_menu;
 
@@ -1124,10 +1123,10 @@ int Canvas::knobAt(SkPoint p) const noexcept
     return -1;
 }
 
-void Canvas::knobDrag(int knob, float dy, bool fine) noexcept
+void Canvas::knobDrag(int knob) noexcept
 {
     // 250 points from end to end, ten times finer with Shift
-    const double delta { double(dy) / (fine ? 2500.0 : 250.0) };
+    const double delta { -double(m_dragged.offset().y()) / 250.0 };
     const int b { m_selected };
 
     switch (knob)
@@ -1195,27 +1194,21 @@ bool Canvas::panelPress(SkPoint p)
             return true;
 
         // A double click returns to the default
-        const UInt64 now { CZTime::Ms() };
-
-        if (now - m_lastPress < CZMouseSettings::DoubleClickMs())
+        if (doubleClick())
         {
             const double defaults[3] { NormFromFreq(1000.0), 0.0, NormFromQ(bd.shape == Shape::LowCut || bd.shape == Shape::HighCut ? 0.7071 : 1.0) };
             m_plugin.change(Param::Of(b, params[knob]), defaults[knob]);
-            m_lastPress = 0;
             return true;
         }
 
-        m_lastPress = now;
         m_drag = Drag::Knob;
         m_dragKnob = knob;
-        m_dragFrom = p;
+        m_dragged.start(p);
         m_dragFreq = bd.freq;
         m_dragGain = bd.gain;
         m_dragQ = bd.q;
         m_plugin.begin(Param::Of(b, params[knob]));
-
-        if (scene())
-            scene()->setPointerGrab(this);
+        grabPointer(true);
     }
 
     redraw();
@@ -1300,23 +1293,18 @@ bool Canvas::barPress(SkPoint p)
         case BarOutput:
         {
             const int param { item.id == BarScale ? Param::GainScale : Param::Output };
-            const UInt64 now { CZTime::Ms() };
 
-            if (now - m_lastPress < CZMouseSettings::DoubleClickMs())
+            if (doubleClick())
             {
                 m_plugin.change(param, Info(param).def);
-                m_lastPress = 0;
                 break;
             }
 
-            m_lastPress = now;
             m_drag = item.id == BarScale ? Drag::Scale : Drag::Output;
-            m_dragFrom = p;
+            m_dragged.start(p);
             m_dragValue = m_plugin.params.get(param);
             m_plugin.begin(param);
-
-            if (scene())
-                scene()->setPointerGrab(this);
+            grabPointer(true);
 
             break;
         }
@@ -1335,7 +1323,7 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
 {
     AKCanvas::pointerMoveEvent(e);
     const SkPoint p { pointerPos() };
-    const bool fine { Shift() };
+    const SkPoint by { m_dragged.move(p, Shift()) }; // Finer with Shift
 
     switch (m_drag)
     {
@@ -1344,7 +1332,7 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
         // Frequency across, gain (or Q, for the bands without gain) up and down
         const int b { m_selected };
         const Band bd { band(b) };
-        const float dx { (p.x() - m_dragFrom.x()) * (fine ? 0.1f : 1.f) }, dy { (p.y() - m_dragFrom.y()) * (fine ? 0.1f : 1.f) };
+        const float dx { by.x() }, dy { by.y() };
         const bool lockY { Alt() && std::abs(dx) > std::abs(dy) }, lockX { Alt() && !lockY };
 
         if (!lockX)
@@ -1365,16 +1353,15 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
         return;
     }
     case Drag::Knob:
-        knobDrag(m_dragKnob, m_dragFrom.y() - p.y(), fine);
+        knobDrag(m_dragKnob);
         redraw();
         return;
     case Drag::Output:
     case Drag::Scale:
     {
-        const float d { (p.x() - m_dragFrom.x()) - (p.y() - m_dragFrom.y()) };
-        const double step { (m_drag == Drag::Output ? 0.1 : 0.005) * (fine ? 0.1 : 1.0) };
+        const double step { m_drag == Drag::Output ? 0.1 : 0.005 };
         const int param { m_drag == Drag::Output ? Param::Output : Param::GainScale };
-        m_plugin.set(param, m_dragValue + double(d) * step);
+        m_plugin.set(param, m_dragValue + double(m_dragged.travel()) * step);
         redraw();
         return;
     }
@@ -1448,8 +1435,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
 
         m_drag = Drag::None;
 
-        if (scene() && scene()->pointerGrab() == this)
-            scene()->setPointerGrab(nullptr);
+        grabPointer(false);
 
         redraw();
         return;
@@ -1486,9 +1472,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
     if (!r.contains(p.x(), p.y()))
         return;
 
-    const UInt64 now { CZTime::Ms() };
-    const bool twice { now - m_lastPress < CZMouseSettings::DoubleClickMs() && SkPoint::Distance(p, m_lastPressAt) < 6.f };
-    m_lastPress = twice ? 0 : now;
+    const bool twice { doubleClick() && SkPoint::Distance(p, m_lastPressAt) < 6.f };
     m_lastPressAt = p;
 
     if (const int b { nodeAt(p) }; b >= 0)
@@ -1503,15 +1487,13 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
 
         const Band bd { band(b) };
         m_drag = Drag::Node;
-        m_dragFrom = p;
+        m_dragged.start(p);
         m_dragFreq = bd.freq;
         m_dragGain = bd.gain;
         m_dragQ = bd.q;
         m_plugin.begin(Param::Of(b, Param::Freq));
         m_plugin.begin(Param::Of(b, HasGain(bd.shape) ? Param::Gain : Param::Q));
-
-        if (scene())
-            scene()->setPointerGrab(this);
+        grabPointer(true);
 
         return;
     }

@@ -20,9 +20,9 @@
 
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
+#include <CZ/AK/AKFineDrag.h>
 #include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/Core/CZCore.h>
-#include <CZ/Core/CZMouseSettings.h>
 #include <CZ/Core/CZTime.h>
 #include <CZ/Core/CZTimer.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
@@ -190,9 +190,9 @@ private:
     Drag m_drag { Drag::None };
     int m_dragParam { -1 };
     Node m_dragNode;
-    SkPoint m_dragFrom {};
+    AKFineDrag m_dragged;
     double m_dragNorm { 0.0 }, m_dragFreq { 0.0 }, m_dragY { 0.0 };
-    UInt64 m_lastPress { 0 }, m_lastPlotPress { 0 };
+    CZDoubleClick m_plotClick; // Apart from the controls
     SkPoint m_lastPressAt {};
     Menu m_menu;
 };
@@ -1113,7 +1113,7 @@ void Canvas::beginNodeDrag(Node node, SkPoint p) noexcept
     m_drag = Drag::Node;
     m_dragNode = node;
     m_selected = node;
-    m_dragFrom = p;
+    m_dragged.start(p);
 
     if (node.kind == Node::Decay)
     {
@@ -1131,9 +1131,7 @@ void Canvas::beginNodeDrag(Node node, SkPoint p) noexcept
         m_plugin.begin(Param::OfPost(node.index, EQ::Param::Freq));
         m_plugin.begin(Param::OfPost(node.index, EQ::Param::Gain));
     }
-
-    if (scene())
-        scene()->setPointerGrab(this);
+    grabPointer(true);
 }
 
 void Canvas::press(const Control &control, SkPoint p)
@@ -1143,7 +1141,7 @@ void Canvas::press(const Control &control, SkPoint p)
 
     if (control.value())
     {
-        if (DoubleClick(m_lastPress, CZTime::Ms()))
+        if (doubleClick())
         {
             m_plugin.change(control.param, Info(control.param).def);
             redraw();
@@ -1152,12 +1150,10 @@ void Canvas::press(const Control &control, SkPoint p)
 
         m_drag = Drag::Control;
         m_dragParam = control.param;
-        m_dragFrom = p;
+        m_dragged.start(p);
         m_dragNorm = Norm(control.param, get(control.param));
         m_plugin.begin(control.param);
-
-        if (scene())
-            scene()->setPointerGrab(this);
+        grabPointer(true);
 
         return;
     }
@@ -1177,22 +1173,20 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
     AKCanvas::pointerMoveEvent(e);
     arrange();
     const SkPoint p { pointerPos() };
-    const bool fine { Shift() };
+    const SkPoint by { m_dragged.move(p, Shift()) }; // Finer with Shift
 
     switch (m_drag)
     {
     case Drag::Control:
     {
-        const float d { (p.x() - m_dragFrom.x()) - (p.y() - m_dragFrom.y()) };
-        m_plugin.set(m_dragParam, Value(m_dragParam, m_dragNorm + double(d) / (fine ? 2000.0 : 200.0)));
+        m_plugin.set(m_dragParam, Value(m_dragParam, m_dragNorm + double(m_dragged.travel()) / 200.0));
         redraw();
         return;
     }
     case Drag::Node:
     {
-        const float k { fine ? 0.1f : 1.f };
-        const double freq { std::clamp(freqAt(x(m_dragFreq) + (p.x() - m_dragFrom.x()) * k), 20.0, 20000.0) };
-        const float y { float(m_dragY) + (p.y() - m_dragFrom.y()) * k };
+        const double freq { std::clamp(freqAt(x(m_dragFreq) + by.x()), 20.0, 20000.0) };
+        const float y { float(m_dragY) + by.y() };
 
         if (m_dragNode.kind == Node::Decay)
         {
@@ -1258,8 +1252,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
         m_dragParam = -1;
         m_dragNode = {};
 
-        if (scene() && scene()->pointerGrab() == this)
-            scene()->setPointerGrab(nullptr);
+        grabPointer(false);
 
         redraw();
         return;
@@ -1299,9 +1292,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
     if (!display().contains(p.x(), p.y()))
         return;
 
-    const UInt64 now { CZTime::Ms() };
-    const bool twice { now - m_lastPlotPress < CZMouseSettings::DoubleClickMs() && SkPoint::Distance(p, m_lastPressAt) < 6.f };
-    m_lastPlotPress = twice ? 0 : now;
+    const bool twice { m_plotClick.press() && SkPoint::Distance(p, m_lastPressAt) < 6.f };
     m_lastPressAt = p;
 
     if (node.kind != Node::None)

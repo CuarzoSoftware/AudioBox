@@ -7,7 +7,7 @@
 #pragma once
 
 #include "Engine.h"
-#include "../common/Clap.h"
+#include "../common/Plugin.h"
 
 #include <audiobox/kay-ui.h>
 #include <clap/clap.h>
@@ -31,30 +31,11 @@ struct ViewSettings
     int display { 2 };      ///< ±3, ±6, ±12 or ±30 dB
 };
 
-struct Plugin
+struct Plugin : AB::PluginBase<Plugin, View>
 {
-    clap_plugin_t clap {};
-    const clap_host_t *host { nullptr };
-    const clap_host_params_t *hostParams { nullptr };
-
     Params params;
     Engine engine { params };
     ViewSettings view;
-    std::unique_ptr<View> ui;
-    bool active { false };
-    int reportedLatency { 0 };
-
-    std::atomic<bool> hostChanged { false }; ///< The host moved parameters: the view redraws
-    std::atomic<bool> latencyChanged { false };
-
-    AB::EditQueue edits; ///< The user interface's changes, on their way to the host
-
-    /* Main thread: the user interface edits the parameters through these */
-    void begin(int param) noexcept;
-    void set(int param, double value) noexcept; ///< Changes it and tells the host
-    void end(int param) noexcept;
-    void change(int param, double value) noexcept { begin(param); set(param, value); end(param); }
-    void sendEdits(const clap_output_events_t *out) noexcept { edits.send(out); }
 };
 
 /// The user interface (View.cpp): built inside the host's node.

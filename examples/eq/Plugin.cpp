@@ -6,15 +6,11 @@
 
 #include "Plugin.h"
 
-#include <CZ/AK/AKApp.h>
-#include <CZ/AK/CZKayVersion.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <sstream>
 #include <string>
 
 #if defined(__SSE2__)
@@ -24,22 +20,12 @@
 namespace EQ
 {
 
+using AB::FreqText;
+
 namespace
 {
 
-Plugin *Self(const clap_plugin_t *plugin) noexcept { return static_cast<Plugin*>(plugin->plugin_data); }
-
-std::string FreqText(double hz)
-{
-    char text[32];
-
-    if (hz >= 1000.0)
-        std::snprintf(text, sizeof(text), hz >= 10000.0 ? "%.1f kHz" : "%.2f kHz", hz / 1000.0);
-    else
-        std::snprintf(text, sizeof(text), hz >= 100.0 ? "%.0f Hz" : "%.1f Hz", hz);
-
-    return text;
-}
+Plugin *Self(const clap_plugin_t *plugin) noexcept { return Plugin::Self(plugin); }
 
 std::string ValueText(int index, double value)
 {
@@ -207,111 +193,27 @@ const clap_plugin_params_t ParamsExt {
     .text_to_value = [](const clap_plugin_t *, clap_id id, const char *text, double *value) {
         return id < uint32_t(Param::Count) && TextValue(int(id), text, *value);
     },
-    .flush = [](const clap_plugin_t *plugin, const clap_input_events_t *in, const clap_output_events_t *out) {
-        Plugin *self { Self(plugin) };
-        bool changed { false };
-
-        for (uint32_t i = 0; i < in->size(in); i++)
-        {
-            const clap_event_header_t *e { in->get(in, i) };
-
-            if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_PARAM_VALUE)
-            {
-                const auto *v { reinterpret_cast<const clap_event_param_value_t*>(e) };
-                self->params.set(int(v->param_id), v->value);
-                changed = true;
-            }
-        }
-
-        if (changed && !self->hostChanged.exchange(true))
-            self->host->request_callback(self->host);
-
-        self->sendEdits(out);
-    }
+    .flush = Plugin::Flush
 };
 
 const clap_plugin_state_t State {
     .save = [](const clap_plugin_t *plugin, const clap_ostream_t *stream) {
-        Plugin *self { Self(plugin) };
-        std::ostringstream text;
-        text.precision(17);
-        text << "audiobox-eq 1\n";
-
-        for (int i = 0; i < Param::Count; i++)
-            text << "p " << i << ' ' << self->params.get(i) << '\n';
-
-        const ViewSettings &v { self->view };
-        text << "v " << v.analyzer << ' ' << v.range << ' ' << v.resolution << ' ' << v.speed << ' ' << v.tilt << ' ' << v.display << '\n';
-        return AB::WriteAll(stream, text.str());
+        return Plugin::Save(plugin, stream, "audiobox-eq 1", Param::Count, [](const Plugin &self, std::ostream &text) {
+            const ViewSettings &v { self.view };
+            text << ' ' << v.analyzer << ' ' << v.range << ' ' << v.resolution << ' ' << v.speed << ' ' << v.tilt << ' ' << v.display;
+        });
     },
     .load = [](const clap_plugin_t *plugin, const clap_istream_t *stream) {
-        Plugin *self { Self(plugin) };
-        std::string data;
-
-        if (!AB::ReadAll(stream, data))
-            return false;
-
-        std::istringstream text { data };
-        std::string line;
-
-        if (!std::getline(text, line) || line != "audiobox-eq 1")
-            return false;
-
-        while (std::getline(text, line))
-        {
-            std::istringstream fields { line };
-            std::string kind;
-            fields >> kind;
-
-            if (kind == "p")
-            {
-                int index;
-                double value;
-
-                if (fields >> index >> value)
-                    self->params.set(index, value);
-            }
-            else if (kind == "v")
-            {
-                ViewSettings &v { self->view };
-                fields >> v.analyzer >> v.range >> v.resolution >> v.speed >> v.tilt >> v.display;
-            }
-        }
-
-        if (self->ui)
-            self->ui->refresh();
-
-        return true;
+        return Plugin::Load(plugin, stream, "audiobox-eq 1", [](Plugin &self, std::istream &fields) {
+            ViewSettings &v { self.view };
+            fields >> v.analyzer >> v.range >> v.resolution >> v.speed >> v.tilt >> v.display;
+        });
     }
 };
 
-const clap_plugin_latency_t LatencyExt {
-    .get = [](const clap_plugin_t *plugin) -> uint32_t {
-        Plugin *self { Self(plugin) };
-        self->reportedLatency = self->engine.latency();
-        return uint32_t(self->reportedLatency);
-    }
-};
+const clap_plugin_latency_t LatencyExt { .get = Plugin::Latency };
 
-const clap_plugin_kay_ui_t KayUi {
-    .kay_version = CZ_KAY_VERSION,
-    .create = [](const clap_plugin_t *plugin, void *parent) {
-        Plugin *self { Self(plugin) };
-
-        if (!parent || !CZ::AKApp::Get())
-            return false;
-
-        self->ui = View::Make(*self, parent);
-        return self->ui != nullptr;
-    },
-    .destroy = [](const clap_plugin_t *plugin) { Self(plugin)->ui.reset(); },
-    .get_size = [](const clap_plugin_t *, uint32_t *width, uint32_t *height) {
-        *width = 940;
-        *height = 520;
-        return true;
-    },
-    .can_resize = [](const clap_plugin_t *) { return true; }
-};
+const clap_plugin_kay_ui_t KayUi { Plugin::KayUi<940, 520>() };
 
 /* -------------------------------------------- Plug-in -------------------------------------------- */
 
@@ -375,7 +277,7 @@ clap_process_status Process(const clap_plugin_t *plugin, const clap_process_t *p
             status = CLAP_PROCESS_ERROR;
     }
 
-    self->sendEdits(process->out_events);
+    self->edits.send(process->out_events);
 
     if (self->engine.latency() != self->reportedLatency && !self->latencyChanged.exchange(true))
         self->host->request_callback(self->host);
@@ -390,70 +292,14 @@ clap_process_status Process(const clap_plugin_t *plugin, const clap_process_t *p
 const clap_plugin_t *Create(const clap_host_t *host)
 {
     auto *self { new Plugin };
-    self->host = host;
-    self->clap.desc = &Descriptor;
-    self->clap.plugin_data = self;
-
-    self->clap.init = [](const clap_plugin_t *plugin) {
-        Plugin *self { Self(plugin) };
-        self->hostParams = static_cast<const clap_host_params_t*>(self->host->get_extension(self->host, CLAP_EXT_PARAMS));
-        self->edits.setHost(self->host, self->hostParams);
-        self->reportedLatency = self->engine.latency();
-        return true;
-    };
-
-    self->clap.destroy = [](const clap_plugin_t *plugin) {
-        Plugin *self { Self(plugin) };
-        self->ui.reset();
-        self->engine.deactivate();
-        delete self;
-    };
-
-    self->clap.activate = [](const clap_plugin_t *plugin, double sampleRate, uint32_t, uint32_t maxFrames) {
-        Plugin *self { Self(plugin) };
-        self->engine.activate(sampleRate, int(maxFrames));
-        self->reportedLatency = self->engine.latency();
-        self->active = true;
-        return true;
-    };
-
-    self->clap.deactivate = [](const clap_plugin_t *plugin) {
-        Plugin *self { Self(plugin) };
-        self->engine.deactivate();
-        self->active = false;
-    };
-
-    self->clap.start_processing = [](const clap_plugin_t *) { return true; };
-    self->clap.stop_processing = [](const clap_plugin_t *) {};
-    self->clap.reset = [](const clap_plugin_t *plugin) { Self(plugin)->engine.reset(); };
-    self->clap.process = Process;
-
-    self->clap.get_extension = [](const clap_plugin_t *, const char *id) -> const void* {
+    return self->setup(host, &Descriptor, Process, [](const clap_plugin_t *, const char *id) -> const void* {
         if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &AudioPorts;
         if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &ParamsExt;
         if (!std::strcmp(id, CLAP_EXT_STATE)) return &State;
         if (!std::strcmp(id, CLAP_EXT_LATENCY)) return &LatencyExt;
         if (!std::strcmp(id, CLAP_EXT_KAY_UI)) return &KayUi;
         return nullptr;
-    };
-
-    self->clap.on_main_thread = [](const clap_plugin_t *plugin) {
-        Plugin *self { Self(plugin) };
-
-        if (self->hostChanged.exchange(false) && self->ui)
-            self->ui->refresh();
-
-        // The latency can only change while deactivated: the host restarts the plug-in for it
-        if (self->latencyChanged.exchange(false) && self->engine.latency() != self->reportedLatency)
-        {
-            if (self->active)
-                self->host->request_restart(self->host);
-            else if (auto *latency { static_cast<const clap_host_latency_t*>(self->host->get_extension(self->host, CLAP_EXT_LATENCY)) })
-                latency->changed(self->host);
-        }
-    };
-
-    return &self->clap;
+    });
 }
 
 const clap_plugin_factory_t Factory {
@@ -469,17 +315,6 @@ const clap_plugin_factory_t Factory {
     }
 };
 
-}
-
-/* ------------------------------------- User interface edits -------------------------------------- */
-
-void Plugin::begin(int param) noexcept { edits.push(AB::EditQueue::Begin, uint32_t(param), params.get(param)); }
-void Plugin::end(int param) noexcept { edits.push(AB::EditQueue::End, uint32_t(param), params.get(param)); }
-
-void Plugin::set(int param, double value) noexcept
-{
-    params.set(param, value);
-    edits.push(AB::EditQueue::Value, uint32_t(param), params.get(param));
 }
 
 }

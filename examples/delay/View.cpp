@@ -29,6 +29,7 @@
 
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
+#include <CZ/AK/AKFineDrag.h>
 #include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZTime.h>
@@ -271,9 +272,9 @@ private:
     Drag m_drag { Drag::None };
     int m_dragParam { -1 }, m_dragSlot { -1 }, m_dragSource { -1 }, m_dragIndex { -1 };
     SkPoint m_dragFrom {};
+    AKFineDrag m_dragged;
     double m_dragNorm { 0.0 }, m_dragNorm2 { 0.0 }, m_dragSpan { 1.0 };
     bool m_dragPan { false };
-    UInt64 m_lastPress { 0 };
     std::vector<UInt64> m_taps;
     Menu m_menu;
 };
@@ -2577,9 +2578,7 @@ void Canvas::press(const Control &control, SkPoint p)
         m_drag = Drag::Connect;
         m_dragSource = control.id;
         m_dragFrom = control.center;
-
-        if (scene())
-            scene()->setPointerGrab(this);
+        grabPointer(true);
 
         return;
     }
@@ -2589,7 +2588,7 @@ void Canvas::press(const Control &control, SkPoint p)
 
     if (control.value())
     {
-        if (DoubleClick(m_lastPress, CZTime::Ms()))
+        if (doubleClick())
         {
             m_plugin.change(control.param, Info(control.param).def);
             redraw();
@@ -2606,11 +2605,10 @@ void Canvas::press(const Control &control, SkPoint p)
                 m_drag = Drag::Amount;
                 m_dragSlot = slots.back();
                 m_dragFrom = p;
+                m_dragged.start(p);
                 m_dragNorm = get(Param::OfSlot(m_dragSlot, Param::SlotAmount));
                 m_plugin.begin(Param::OfSlot(m_dragSlot, Param::SlotAmount));
-
-                if (scene())
-                    scene()->setPointerGrab(this);
+                grabPointer(true);
 
                 return;
             }
@@ -2619,6 +2617,7 @@ void Canvas::press(const Control &control, SkPoint p)
         m_drag = Drag::Control;
         m_dragParam = control.param;
         m_dragFrom = p;
+        m_dragged.start(p);
         m_dragNorm = Norm(control.param, get(control.param));
         m_plugin.begin(control.param);
 
@@ -2628,9 +2627,7 @@ void Canvas::press(const Control &control, SkPoint p)
             m_dragNorm = std::clamp(double((p.x() - control.rect.left()) / control.rect.width()), 0.0, 1.0);
             m_plugin.set(control.param, Value(control.param, m_dragNorm));
         }
-
-        if (scene())
-            scene()->setPointerGrab(this);
+        grabPointer(true);
 
         return;
     }
@@ -2650,9 +2647,8 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
     AKCanvas::pointerMoveEvent(e);
     arrange();
     const SkPoint p { pointerPos() };
-    const bool fine { Shift() };
-    const double scale { fine ? 2000.0 : 200.0 };
-    const float d { (p.x() - m_dragFrom.x()) - (p.y() - m_dragFrom.y()) };
+    const SkPoint by { m_dragged.move(p, Shift()) }; // Finer with Shift
+    const double d { double(m_dragged.travel()) / 200.0 };
 
     switch (m_drag)
     {
@@ -2665,17 +2661,17 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
             if (control.kind == Control::Slider && control.param == m_dragParam)
             {
                 slider = true;
-                m_plugin.set(m_dragParam, Value(m_dragParam, m_dragNorm + double((p.x() - m_dragFrom.x()) / control.rect.width()) * (fine ? 0.1 : 1.0)));
+                m_plugin.set(m_dragParam, Value(m_dragParam, m_dragNorm + double(by.x() / control.rect.width())));
             }
 
         if (!slider)
-            m_plugin.set(m_dragParam, Value(m_dragParam, m_dragNorm + double(d) / scale));
+            m_plugin.set(m_dragParam, Value(m_dragParam, m_dragNorm + d));
 
         redraw();
         return;
     }
     case Drag::Amount:
-        m_plugin.set(Param::OfSlot(m_dragSlot, Param::SlotAmount), std::clamp(m_dragNorm + double(d) / scale, -1.0, 1.0));
+        m_plugin.set(Param::OfSlot(m_dragSlot, Param::SlotAmount), std::clamp(m_dragNorm + d, -1.0, 1.0));
         redraw();
         return;
     case Drag::Filter:
@@ -2683,21 +2679,20 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
         using namespace Param;
         const int f { m_dragIndex };
         const SkRect r { plot() };
-        const double k { fine ? 0.1 : 1.0 };
 
         if (m_dragPan)
-            m_plugin.set(OfFilter(f, FPan), std::clamp(m_dragNorm2 + double(p.x() - m_dragFrom.x()) / 150.0 * k, -1.0, 1.0));
+            m_plugin.set(OfFilter(f, FPan), std::clamp(m_dragNorm2 + double(by.x()) / 150.0, -1.0, 1.0));
         else
         {
             const bool lock { Alt() };
-            const double dx { double(p.x() - m_dragFrom.x()) / r.width() }, dy { double(p.y() - m_dragFrom.y()) };
+            const double dx { double(by.x()) / r.width() }, dy { double(by.y()) };
 
             if (!lock || std::abs(dx * r.width()) >= std::abs(dy))
-                m_plugin.set(OfFilter(f, FFreq), std::clamp(m_dragNorm + dx * k, 0.0, 1.0));
+                m_plugin.set(OfFilter(f, FFreq), std::clamp(m_dragNorm + dx, 0.0, 1.0));
 
             if (!lock || std::abs(dx * r.width()) < std::abs(dy))
             {
-                const double db { dbAt(fy(m_dragNorm2) + float(dy * k)) };
+                const double db { dbAt(fy(m_dragNorm2) + float(dy)) };
                 const Shape shape { Shape(int(get(OfFilter(f, FShape)))) };
 
                 if (Resonant(shape))
@@ -2720,12 +2715,12 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
         if (k == -2)
             m_plugin.set(MainTapLevel, level);
         else if (m_dragPan)
-            m_plugin.set(OfTap(k, TPan), std::clamp(m_dragNorm2 + double(p.x() - m_dragFrom.x()) / 120.0, -1.0, 1.0));
+            m_plugin.set(OfTap(k, TPan), std::clamp(m_dragNorm2 + double(by.x()) / 120.0, -1.0, 1.0));
         else
         {
             double time { std::clamp(double((p.x() - a.left()) / a.width()), 0.0, 1.0) };
 
-            if (fine)
+            if (Shift())
                 time = std::round(time * 16.0) / 16.0;
 
             m_plugin.set(OfTap(k, TTime), time);
@@ -2813,8 +2808,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
         m_drag = Drag::None;
         m_dragParam = -1;
 
-        if (scene() && scene()->pointerGrab() == this)
-            scene()->setPointerGrab(nullptr);
+        grabPointer(false);
 
         redraw();
         return;
@@ -2830,8 +2824,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
     }
 
     auto grab = [this] {
-        if (scene())
-            scene()->setPointerGrab(this);
+        grabPointer(true);
     };
 
     if (e.button == BTN_RIGHT)
@@ -2887,7 +2880,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
                 return;
             }
 
-            if (DoubleClick(m_lastPress, CZTime::Ms()))
+            if (doubleClick())
             {
                 m_plugin.change(OfFilter(f, FActive), on(OfFilter(f, FActive)) ? 0.0 : 1.0);
                 redraw();
@@ -2898,6 +2891,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
             m_dragIndex = f;
             m_dragPan = Ctrl();
             m_dragFrom = p;
+            m_dragged.start(p);
             m_dragNorm = get(OfFilter(f, FFreq));
             m_dragNorm2 = m_dragPan ? get(OfFilter(f, FPan)) : dotDb(f);
 
@@ -2909,7 +2903,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
             return;
         }
 
-        if (DoubleClick(m_lastPress, CZTime::Ms()) || Ctrl())
+        if (doubleClick() || Ctrl())
             addFilter(p);
         else
         {
@@ -2956,6 +2950,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
                 m_dragIndex = k;
                 m_dragPan = Ctrl();
                 m_dragFrom = p;
+                m_dragged.start(p);
                 m_dragNorm2 = get(OfTap(k, TPan));
 
                 for (int t : { TTime, TLevel, TPan })
@@ -2966,7 +2961,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
                 return;
             }
 
-            if (DoubleClick(m_lastPress, CZTime::Ms()) && tapsArea().contains(p.x(), p.y()))
+            if (doubleClick() && tapsArea().contains(p.x(), p.y()))
             {
                 const SkRect a { tapsArea() };
                 addTap((p.x() - a.left()) / a.width(), (a.bottom() - p.y()) / a.height());

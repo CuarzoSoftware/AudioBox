@@ -8,16 +8,12 @@
 
 #include <CZ/AK/AKDraw.h>
 #include <CZ/AK/AKApp.h>
-#include <CZ/Core/CZCore.h>
-#include <CZ/Core/CZKeymap.h>
-#include <CZ/Core/CZMouseSettings.h>
+#include <CZ/AK/Nodes/AKKnob.h>
 #include <CZ/skia/core/SkFontMgr.h>
 #include <CZ/skia/core/SkPaint.h>
 #include <CZ/skia/core/SkPathBuilder.h>
 #include <CZ/skia/core/SkRRect.h>
 #include <CZ/skia/core/SkTypeface.h>
-#include <CZ/skia/effects/SkGradientShader.h>
-#include <linux/input-event-codes.h>
 
 #include <algorithm>
 #include <cmath>
@@ -114,56 +110,21 @@ void DrawIcon(SkCanvas &c, Icon icon, float cx, float cy, float s, SkColor color
 
 void DrawKnob(SkCanvas &c, SkPoint center, float radius, double value, bool bipolar, SkColor color, bool enabled, bool hot)
 {
-    SkPaint p;
-    p.setAntiAlias(true);
-
-    // The body, lit from above
-    const SkPoint pts[2] { { 0.f, center.y() - radius }, { 0.f, center.y() + radius } };
-    const SkColor body[2] { hot ? 0xFF4A4F58 : 0xFF3E424A, 0xFF24272C };
-    p.setShader(SkGradientShader::MakeLinear(pts, body, nullptr, 2, SkTileMode::kClamp));
-    c.drawCircle(center, radius - 4.f, p);
-    p.setShader(nullptr);
-
-    // The ring: 270°, filled from the start (or from the middle when bipolar)
-    const SkRect arc { SkRect::MakeLTRB(center.x() - radius, center.y() - radius, center.x() + radius, center.y() + radius) };
-    p.setStyle(SkPaint::kStroke_Style);
-    p.setStrokeCap(SkPaint::kRound_Cap);
-    p.setStrokeWidth(3.f);
-    p.setColor(0xFF2A2D33);
-    c.drawArc(arc, 135.f, 270.f, false, p);
-
-    if (enabled)
-    {
-        const float from { bipolar ? 0.5f : 0.f }, t { float(std::clamp(value, 0.0, 1.0)) };
-        p.setColor(color);
-        const float a { std::min(from, t) }, b { std::max(from, t) };
-
-        if (b - a > 0.002f)
-            c.drawArc(arc, 135.f + 270.f * a, 270.f * (b - a), false, p);
-
-        const float angle { SkDegreesToRadians(135.f + 270.f * t) };
-        const SkVector dir { std::cos(angle), std::sin(angle) };
-        p.setColor(SK_ColorWHITE);
-        p.setStrokeWidth(2.f);
-        c.drawLine(center + dir * (radius * 0.25f), center + dir * (radius - 7.f), p);
-    }
-}
-
-static bool Held(UInt32 a, UInt32 b) noexcept
-{
-    auto keymap { CZCore::Get()->keymap() };
-    return keymap && (keymap->pressedKeys().contains(a) || keymap->pressedKeys().contains(b));
-}
-
-bool Shift() noexcept { return Held(KEY_LEFTSHIFT, KEY_RIGHTSHIFT); }
-bool Alt() noexcept { return Held(KEY_LEFTALT, KEY_RIGHTALT); }
-bool Ctrl() noexcept { return Held(KEY_LEFTCTRL, KEY_RIGHTCTRL); }
-
-bool DoubleClick(uint64_t &last, uint64_t now) noexcept
-{
-    const bool twice { now - last < CZMouseSettings::DoubleClickMs() };
-    last = twice ? 0 : now;
-    return twice;
+    // Kay's knob, with the pointer's sizes in points
+    const float cap { radius - 4.f };
+    AKKnob::Style style;
+    style.track = 0xFF2A2D33;
+    style.fill = color;
+    style.capTop = hot ? 0xFF4A4F58 : 0xFF3E424A;
+    style.capBottom = 0xFF24272C;
+    style.pointer = SK_ColorWHITE;
+    style.ringWidth = 3.f;
+    style.ringGap = 2.5f;
+    style.pointerStart = radius * 0.25f / cap;
+    style.pointerEnd = (radius - 7.f) / cap;
+    style.bipolar = bipolar;
+    style.showsValue = enabled;
+    AKKnob::Draw(c, center, radius + 1.5f, float(value), style);
 }
 
 /* ---------------------------------------------- Menu --------------------------------------------- */

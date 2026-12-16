@@ -21,9 +21,9 @@
 
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
+#include <CZ/AK/AKFineDrag.h>
 #include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/Core/CZCore.h>
-#include <CZ/Core/CZMouseSettings.h>
 #include <CZ/Core/CZTime.h>
 #include <CZ/Core/CZTimer.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
@@ -185,8 +185,8 @@ private:
     Drag m_drag { Drag::None };
     int m_dragParam { -1 };
     SkPoint m_dragFrom {};
+    AKFineDrag m_dragged;
     double m_dragNorm { 0.0 }, m_dragValue { 0.0 }, m_dragValue2 { 0.0 };
-    UInt64 m_lastPress { 0 };
     SkPoint m_lastPressAt {};
     Menu m_menu;
 };
@@ -1230,9 +1230,7 @@ void Canvas::press(const Control &control, SkPoint p)
     if (control.value())
     {
         // A double click: the default
-        const UInt64 now { CZTime::Ms() };
-
-        if (DoubleClick(m_lastPress, now))
+        if (doubleClick())
         {
             m_plugin.change(control.param, Info(control.param).def);
             redraw();
@@ -1242,11 +1240,10 @@ void Canvas::press(const Control &control, SkPoint p)
         m_drag = Drag::Control;
         m_dragParam = control.param;
         m_dragFrom = p;
+        m_dragged.start(p);
         m_dragNorm = toNorm(control.param, get(control.param));
         m_plugin.begin(control.param);
-
-        if (scene())
-            scene()->setPointerGrab(this);
+        grabPointer(true);
 
         return;
     }
@@ -1348,21 +1345,20 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
     AKCanvas::pointerMoveEvent(e);
     arrange();
     const SkPoint p { pointerPos() };
-    const bool fine { Shift() };
+    const SkPoint by { m_dragged.move(p, Shift()) }; // Finer with Shift
 
     switch (m_drag)
     {
     case Drag::Control:
     {
         // Up and to the right raise it: 200 px is the whole range (2000 with Shift)
-        const float d { (p.x() - m_dragFrom.x()) - (p.y() - m_dragFrom.y()) };
-        m_plugin.set(m_dragParam, fromNorm(m_dragParam, m_dragNorm + double(d) / (fine ? 2000.0 : 200.0)));
+        m_plugin.set(m_dragParam, fromNorm(m_dragParam, m_dragNorm + double(m_dragged.travel()) / 200.0));
         redraw();
         return;
     }
     case Drag::Threshold:
     {
-        const double db { m_dragValue + (levelDbAt(p.y()) - levelDbAt(m_dragFrom.y())) * (fine ? 0.1 : 1.0) };
+        const double db { m_dragValue + (levelDbAt(m_dragFrom.y() + by.y()) - levelDbAt(m_dragFrom.y())) };
         m_plugin.set(Param::Threshold, std::round(db * 10.0) / 10.0);
         redraw();
         return;
@@ -1370,9 +1366,9 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
     case Drag::Knee:
     {
         const SkRect r { knee() };
-        const double db { m_dragValue + double((p.x() - m_dragFrom.x()) / r.width()) * scale() * (fine ? 0.1 : 1.0) };
+        const double db { m_dragValue + double(by.x() / r.width()) * scale() };
         m_plugin.set(Param::Threshold, std::round(db * 10.0) / 10.0);
-        m_plugin.set(Param::Ratio, RatioFromNorm(m_dragValue2 - double(p.y() - m_dragFrom.y()) / (fine ? 2000.0 : 200.0)));
+        m_plugin.set(Param::Ratio, RatioFromNorm(m_dragValue2 - double(by.y()) / 200.0));
         redraw();
         return;
     }
@@ -1381,12 +1377,11 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
         using namespace EQ;
         const int b { m_scSelected };
         const Band bd { scBand(b) };
-        const float k { fine ? 0.1f : 1.f };
-        const float x { scX(m_dragValue) + (p.x() - m_dragFrom.x()) * k };
+        const float x { scX(m_dragValue) + by.x() };
         m_plugin.set(Comp::Param::Of(b, EQ::Param::Freq), NormFromFreq(std::clamp(scFreqAt(x), 20.0, 20000.0)));
 
         if (HasGain(bd.shape))
-            m_plugin.set(Comp::Param::Of(b, EQ::Param::Gain), std::clamp(scDbAt(scY(m_dragValue2) + (p.y() - m_dragFrom.y()) * k), -ScRange, ScRange));
+            m_plugin.set(Comp::Param::Of(b, EQ::Param::Gain), std::clamp(scDbAt(scY(m_dragValue2) + by.y()), -ScRange, ScRange));
 
         redraw();
         return;
@@ -1447,8 +1442,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
         m_drag = Drag::None;
         m_dragParam = -1;
 
-        if (scene() && scene()->pointerGrab() == this)
-            scene()->setPointerGrab(nullptr);
+        grabPointer(false);
 
         redraw();
         return;
@@ -1490,9 +1484,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
 
     if (!sc.isEmpty() && sc.contains(p.x(), p.y()))
     {
-        const UInt64 now { CZTime::Ms() };
-        const bool twice { now - m_lastPress < CZMouseSettings::DoubleClickMs() && SkPoint::Distance(p, m_lastPressAt) < 6.f };
-        m_lastPress = twice ? 0 : now;
+        const bool twice { doubleClick() && SkPoint::Distance(p, m_lastPressAt) < 6.f };
         m_lastPressAt = p;
 
         if (node >= 0)
@@ -1508,13 +1500,12 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
 
             m_drag = Drag::Node;
             m_dragFrom = p;
+            m_dragged.start(p);
             m_dragValue = b.freq;
             m_dragValue2 = b.gain;
             m_plugin.begin(Comp::Param::Of(node, EQ::Param::Freq));
             m_plugin.begin(Comp::Param::Of(node, EQ::Param::Gain));
-
-            if (scene())
-                scene()->setPointerGrab(this);
+            grabPointer(true);
         }
         else if (twice && scPlot().contains(p.x(), p.y()))
             m_scSelected = scCreate(scFreqAt(p.x()), scDbAt(p.y()));
@@ -1530,13 +1521,12 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
     {
         m_drag = Drag::Knee;
         m_dragFrom = p;
+        m_dragged.start(p);
         m_dragValue = get(Param::Threshold);
         m_dragValue2 = NormFromRatio(get(Param::Ratio));
         m_plugin.begin(Param::Threshold);
         m_plugin.begin(Param::Ratio);
-
-        if (scene())
-            scene()->setPointerGrab(this);
+        grabPointer(true);
 
         return;
     }
@@ -1544,9 +1534,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
     /* The level display: the threshold line (anywhere, when it's double clicked: there) */
     if (const SkRect r { levels() }; r.contains(p.x(), p.y()))
     {
-        const UInt64 now { CZTime::Ms() };
-        const bool twice { now - m_lastPress < CZMouseSettings::DoubleClickMs() };
-        m_lastPress = twice ? 0 : now;
+        const bool twice { doubleClick() };
         const double threshold { get(Param::Threshold) };
 
         if (twice)
@@ -1559,11 +1547,10 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
         {
             m_drag = Drag::Threshold;
             m_dragFrom = p;
+            m_dragged.start(p);
             m_dragValue = threshold;
             m_plugin.begin(Param::Threshold);
-
-            if (scene())
-                scene()->setPointerGrab(this);
+            grabPointer(true);
         }
     }
 }

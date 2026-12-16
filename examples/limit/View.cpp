@@ -18,6 +18,7 @@
 
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
+#include <CZ/AK/AKFineDrag.h>
 #include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZTime.h>
@@ -190,9 +191,8 @@ private:
     bool m_hoverSlider { false };
     Drag m_drag { Drag::None };
     int m_dragParam { -1 };
-    SkPoint m_dragFrom {};
+    AKFineDrag m_dragged;
     double m_dragNorm { 0.0 }, m_dragGain { 0.0 }, m_dragOutput { 0.0 };
-    UInt64 m_lastPress { 0 };
     Menu m_menu;
 };
 
@@ -1030,7 +1030,7 @@ void Canvas::press(const Control &control, SkPoint p)
 
     if (control.value())
     {
-        if (DoubleClick(m_lastPress, CZTime::Ms()))
+        if (doubleClick())
         {
             m_plugin.change(control.param, Info(control.param).def);
             redraw();
@@ -1039,12 +1039,10 @@ void Canvas::press(const Control &control, SkPoint p)
 
         m_drag = Drag::Control;
         m_dragParam = control.param;
-        m_dragFrom = p;
+        m_dragged.start(p);
         m_dragNorm = Norm(control.param, get(control.param));
         m_plugin.begin(control.param);
-
-        if (scene())
-            scene()->setPointerGrab(this);
+        grabPointer(true);
 
         return;
     }
@@ -1064,21 +1062,20 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
     AKCanvas::pointerMoveEvent(e);
     arrange();
     const SkPoint p { pointerPos() };
-    const bool fine { Shift() };
+    const SkPoint by { m_dragged.move(p, Shift()) }; // Finer with Shift
 
     switch (m_drag)
     {
     case Drag::Control:
     {
-        const float d { (p.x() - m_dragFrom.x()) - (p.y() - m_dragFrom.y()) };
-        m_plugin.set(m_dragParam, Value(m_dragParam, m_dragNorm + double(d) / (fine ? 2000.0 : 200.0)));
+        m_plugin.set(m_dragParam, Value(m_dragParam, m_dragNorm + double(m_dragged.travel()) / 200.0));
         redraw();
         return;
     }
     case Drag::Gain:
     {
-        const double perPixel { 30.0 / double(slider().height()) * (fine ? 0.1 : 1.0) };
-        setGain(m_dragGain - double(p.y() - m_dragFrom.y()) * perPixel, Alt());
+        const double perPixel { 30.0 / double(slider().height()) };
+        setGain(m_dragGain - double(by.y()) * perPixel, Alt());
         redraw();
         return;
     }
@@ -1121,8 +1118,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
         m_drag = Drag::None;
         m_dragParam = -1;
 
-        if (scene() && scene()->pointerGrab() == this)
-            scene()->setPointerGrab(nullptr);
+        grabPointer(false);
 
         redraw();
         return;
@@ -1149,7 +1145,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
     // The gain slider
     if (slider().makeOutset(8.f, 8.f).contains(p.x(), p.y()))
     {
-        if (DoubleClick(m_lastPress, CZTime::Ms()))
+        if (doubleClick())
         {
             m_plugin.change(Param::Gain, 0.0);
             redraw();
@@ -1157,14 +1153,12 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
         }
 
         m_drag = Drag::Gain;
-        m_dragFrom = p;
+        m_dragged.start(p);
         m_dragGain = get(Param::Gain);
         m_dragOutput = get(Param::Output);
         m_plugin.begin(Param::Gain);
         m_plugin.begin(Param::Output);
-
-        if (scene())
-            scene()->setPointerGrab(this);
+        grabPointer(true);
 
         return;
     }

@@ -11,15 +11,13 @@
 #include <clap/clap.h>
 
 #include <CZ/AK/AKApp.h>
+#include <CZ/AK/AKFineDrag.h>
 #include <CZ/AK/AKScene.h>
 #include <CZ/AK/CZKayVersion.h>
 #include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/AK/Nodes/AKContainer.h>
 #include <CZ/AK/Nodes/AKText.h>
 #include <CZ/Core/CZCore.h>
-#include <CZ/Core/CZKeymap.h>
-#include <CZ/Core/CZMouseSettings.h>
-#include <CZ/Core/CZTime.h>
 #include <CZ/Core/CZTimer.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
 #include <CZ/Core/Events/CZPointerMoveEvent.h>
@@ -249,31 +247,23 @@ protected:
             {
                 m_dragging = false;
                 m_gain.edit(UiEdit::End, m_gain.db.load());
-                if (scene() && scene()->pointerGrab() == this)
-                    scene()->setPointerGrab(nullptr);
+                grabPointer(false);
                 redraw();
             }
             return;
         }
 
-        const UInt64 now { CZTime::Ms() };
-
-        if (now - m_lastPress < CZMouseSettings::DoubleClickMs())
+        if (doubleClick())
         {
-            m_lastPress = 0;
             change(DefaultDb, true);
             return;
         }
 
-        m_lastPress = now;
         m_dragging = true;
-        m_from = pointerPos().y();
+        m_dragged.start(pointerPos());
         m_fromDb = m_gain.db.load();
         m_gain.edit(UiEdit::Begin, m_fromDb);
-
-        if (scene())
-            scene()->setPointerGrab(this);
-
+        grabPointer(true);
         redraw();
     }
 
@@ -285,10 +275,7 @@ protected:
             return;
 
         // 200 points for the whole range, ten times finer with Shift
-        const SkScalar y { pointerPos().y() };
-        const auto keymap { CZCore::Get()->keymap() };
-        const bool fine { keymap && (keymap->pressedKeys().contains(KEY_LEFTSHIFT) || keymap->pressedKeys().contains(KEY_RIGHTSHIFT)) };
-        const double t { ToKnob(m_fromDb) + double(m_from - y) / (fine ? 2000.0 : 200.0) };
+        const double t { ToKnob(m_fromDb) - double(m_dragged.move(pointerPos(), Shift()).y()) / 200.0 };
         change(FromKnob(t), false);
     }
 
@@ -323,9 +310,8 @@ private:
 
     Gain &m_gain;
     bool m_dragging { false };
-    SkScalar m_from { 0.f };
+    AKFineDrag m_dragged;
     double m_fromDb { 0.0 };
-    UInt64 m_lastPress { 0 };
 };
 
 /// The output level of both channels, in dB (-60 to +6), falling slowly.

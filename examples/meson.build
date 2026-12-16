@@ -14,7 +14,7 @@ if get_option('libdir').contains('-linux-')
     clap_dir = 'lib' / 'clap'
 endif
 
-# What the examples' user interfaces share (common/Ui.h) and their CLAP plumbing (common/Clap.h)
+# What the examples' user interfaces share (common/Ui.h), their plug-ins (common/Plugin.h) and their CLAP plumbing (common/Clap.h)
 common_inc = include_directories('common')
 common_ui = static_library(
     'audiobox-ui',

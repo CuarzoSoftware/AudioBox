@@ -8,15 +8,11 @@
 
 #include "Plugin.h"
 
-#include <CZ/AK/AKApp.h>
-#include <CZ/AK/CZKayVersion.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <sstream>
 #include <string>
 #include <strings.h>
 
@@ -30,7 +26,7 @@ namespace Drums
 namespace
 {
 
-Plugin *Self(const clap_plugin_t *plugin) noexcept { return static_cast<Plugin*>(plugin->plugin_data); }
+Plugin *Self(const clap_plugin_t *plugin) noexcept { return Plugin::Self(plugin); }
 
 bool IsDb(int index) noexcept
 {
@@ -144,82 +140,22 @@ const clap_plugin_params_t ParamsExt {
     .text_to_value = [](const clap_plugin_t *, clap_id id, const char *text, double *value) {
         return id < uint32_t(Param::Count) && TextValue(int(id), text, *value);
     },
-    .flush = [](const clap_plugin_t *plugin, const clap_input_events_t *in, const clap_output_events_t *out) {
-        Plugin *self { Self(plugin) };
-        bool changed { false };
-
-        for (uint32_t i = 0; i < in->size(in); i++)
-        {
-            const clap_event_header_t *e { in->get(in, i) };
-
-            if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_PARAM_VALUE)
-            {
-                const auto *v { reinterpret_cast<const clap_event_param_value_t*>(e) };
-                self->params.set(int(v->param_id), v->value);
-                changed = true;
-            }
-        }
-
-        if (changed && !self->hostChanged.exchange(true))
-            self->host->request_callback(self->host);
-
-        self->edits.send(out);
-    }
+    .flush = Plugin::Flush
 };
 
 const clap_plugin_state_t State {
     .save = [](const clap_plugin_t *plugin, const clap_ostream_t *stream) {
-        Plugin *self { Self(plugin) };
-        std::ostringstream text;
-        text.precision(17);
-        text << "audiobox-drums 1\n";
-
-        for (int i = 0; i < Param::Count; i++)
-            text << "p " << i << ' ' << self->params.get(i) << '\n';
-
-        text << "v " << self->selected << '\n';
-        return AB::WriteAll(stream, text.str());
+        return Plugin::Save(plugin, stream, "audiobox-drums 1", Param::Count, [](const Plugin &self, std::ostream &text) {
+            text << ' ' << self.selected;
+        });
     },
     .load = [](const clap_plugin_t *plugin, const clap_istream_t *stream) {
-        Plugin *self { Self(plugin) };
-        std::string data;
+        return Plugin::Load(plugin, stream, "audiobox-drums 1", [](Plugin &self, std::istream &fields) {
+            int piece;
 
-        if (!AB::ReadAll(stream, data))
-            return false;
-
-        std::istringstream text { data };
-        std::string line;
-
-        if (!std::getline(text, line) || line != "audiobox-drums 1")
-            return false;
-
-        while (std::getline(text, line))
-        {
-            std::istringstream fields { line };
-            std::string kind;
-            fields >> kind;
-
-            if (kind == "p")
-            {
-                int index;
-                double value;
-
-                if (fields >> index >> value)
-                    self->params.set(index, value);
-            }
-            else if (kind == "v")
-            {
-                int piece;
-
-                if (fields >> piece && piece >= 0 && piece < Piece::Count)
-                    self->selected = piece;
-            }
-        }
-
-        if (self->ui)
-            self->ui->refresh();
-
-        return true;
+            if (fields >> piece && piece >= 0 && piece < Piece::Count)
+                self.selected = piece;
+        });
     }
 };
 
@@ -231,25 +167,7 @@ const clap_plugin_render_t Render {
     }
 };
 
-const clap_plugin_kay_ui_t KayUi {
-    .kay_version = CZ_KAY_VERSION,
-    .create = [](const clap_plugin_t *plugin, void *parent) {
-        Plugin *self { Self(plugin) };
-
-        if (!parent || !CZ::AKApp::Get())
-            return false;
-
-        self->ui = View::Make(*self, parent);
-        return self->ui != nullptr;
-    },
-    .destroy = [](const clap_plugin_t *plugin) { Self(plugin)->ui.reset(); },
-    .get_size = [](const clap_plugin_t *, uint32_t *width, uint32_t *height) {
-        *width = 1100;
-        *height = 700;
-        return true;
-    },
-    .can_resize = [](const clap_plugin_t *) { return true; }
-};
+const clap_plugin_kay_ui_t KayUi { Plugin::KayUi<1100, 700>() };
 
 /* -------------------------------------------- Plug-ins ------------------------------------------- */
 
@@ -460,44 +378,8 @@ clap_process_status Process(const clap_plugin_t *plugin, const clap_process_t *p
 const clap_plugin_t *Create(const clap_host_t *host, bool multi)
 {
     auto *self { new Plugin };
-    self->host = host;
     self->multi = multi;
-    self->clap.desc = &Descriptors[multi ? 1 : 0];
-    self->clap.plugin_data = self;
-
-    self->clap.init = [](const clap_plugin_t *plugin) {
-        Plugin *self { Self(plugin) };
-        self->hostParams = static_cast<const clap_host_params_t*>(self->host->get_extension(self->host, CLAP_EXT_PARAMS));
-        self->edits.setHost(self->host, self->hostParams);
-        return true;
-    };
-
-    self->clap.destroy = [](const clap_plugin_t *plugin) {
-        Plugin *self { Self(plugin) };
-        self->ui.reset();
-        self->engine.deactivate();
-        delete self;
-    };
-
-    self->clap.activate = [](const clap_plugin_t *plugin, double sampleRate, uint32_t, uint32_t maxFrames) {
-        Plugin *self { Self(plugin) };
-        self->engine.activate(sampleRate, int(maxFrames));
-        self->active = true;
-        return true;
-    };
-
-    self->clap.deactivate = [](const clap_plugin_t *plugin) {
-        Plugin *self { Self(plugin) };
-        self->engine.deactivate();
-        self->active = false;
-    };
-
-    self->clap.start_processing = [](const clap_plugin_t *) { return true; };
-    self->clap.stop_processing = [](const clap_plugin_t *) {};
-    self->clap.reset = [](const clap_plugin_t *plugin) { Self(plugin)->engine.reset(); };
-    self->clap.process = Process;
-
-    self->clap.get_extension = [](const clap_plugin_t *, const char *id) -> const void* {
+    return self->setup(host, &Descriptors[multi ? 1 : 0], Process, [](const clap_plugin_t *, const char *id) -> const void* {
         if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &AudioPorts;
         if (!std::strcmp(id, CLAP_EXT_NOTE_PORTS)) return &NotePorts;
         if (!std::strcmp(id, CLAP_EXT_NOTE_NAME)) return &NoteNames;
@@ -506,16 +388,7 @@ const clap_plugin_t *Create(const clap_host_t *host, bool multi)
         if (!std::strcmp(id, CLAP_EXT_RENDER)) return &Render;
         if (!std::strcmp(id, CLAP_EXT_KAY_UI)) return &KayUi;
         return nullptr;
-    };
-
-    self->clap.on_main_thread = [](const clap_plugin_t *plugin) {
-        Plugin *self { Self(plugin) };
-
-        if (self->hostChanged.exchange(false) && self->ui)
-            self->ui->refresh();
-    };
-
-    return &self->clap;
+    });
 }
 
 const clap_plugin_factory_t Factory {
@@ -574,17 +447,6 @@ double Value(int index, double norm) noexcept
     norm = std::clamp(norm, 0.0, 1.0);
     const double value { info.min + norm * (info.max - info.min) };
     return info.stepped ? std::round(value) : value;
-}
-
-/* ------------------------------------- User interface edits -------------------------------------- */
-
-void Plugin::begin(int param) noexcept { edits.push(AB::EditQueue::Begin, uint32_t(param), params.get(param)); }
-void Plugin::end(int param) noexcept { edits.push(AB::EditQueue::End, uint32_t(param), params.get(param)); }
-
-void Plugin::set(int param, double value) noexcept
-{
-    params.set(param, value);
-    edits.push(AB::EditQueue::Value, uint32_t(param), params.get(param));
 }
 
 }

@@ -1,6 +1,6 @@
 /*
- * AudioBox examples: what their user interfaces share (fonts, text, icons, knobs, the pop-up menu,
- * modifier keys). Everything is drawn with Skia into one Kay node per plug-in.
+ * AudioBox examples: what their user interfaces share (fonts, text, icons, knobs and the pop-up menu).
+ * Everything is drawn with Skia into one Kay node per plug-in.
  *
  * Copyright (C) Cuarzo Software. Licensed under the GNU Lesser General Public License 2.1 (see LICENSE).
  */
@@ -44,14 +44,6 @@ void DrawIcon(SkCanvas &c, Icon icon, float cx, float cy, float size, SkColor co
  * (0 to 1) in @p color, a body lit from above and a pointer.
  */
 void DrawKnob(SkCanvas &c, SkPoint center, float radius, double value, bool bipolar, SkColor color, bool enabled, bool hot);
-
-/* Modifier keys held now */
-bool Shift() noexcept;
-bool Alt() noexcept;
-bool Ctrl() noexcept;
-
-/// Whether a press at @p now (ms) is the second of a double click (and remembers it).
-bool DoubleClick(uint64_t &last, uint64_t now) noexcept;
 
 /// A pop-up list drawn over everything. Sections (split by separators) go to new columns when the
 /// list doesn't fit the height.

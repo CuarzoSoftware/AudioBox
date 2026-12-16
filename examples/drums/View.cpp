@@ -26,6 +26,7 @@
 
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
+#include <CZ/AK/AKFineDrag.h>
 #include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZTime.h>
@@ -377,9 +378,8 @@ private:
     int m_hover { -1 }, m_hoverPiece { -1 };
     bool m_dragging { false };
     int m_dragParam { -1 };
-    SkPoint m_dragFrom {};
+    AKFineDrag m_dragged;
     double m_dragNorm { 0.0 };
-    UInt64 m_lastPress { 0 };
 };
 
 std::unique_ptr<View> View::Make(Plugin &plugin, void *parent)
@@ -1304,7 +1304,7 @@ void Canvas::press(const Control &control, SkPoint p)
         return;
     }
 
-    if (DoubleClick(m_lastPress, CZTime::Ms()))
+    if (doubleClick())
     {
         m_plugin.change(control.param, Info(control.param).def);
         redraw();
@@ -1313,12 +1313,10 @@ void Canvas::press(const Control &control, SkPoint p)
 
     m_dragging = true;
     m_dragParam = control.param;
-    m_dragFrom = p;
+    m_dragged.start(p);
     m_dragNorm = Norm(control.param, get(control.param));
     m_plugin.begin(control.param);
-
-    if (scene())
-        scene()->setPointerGrab(this);
+    grabPointer(true);
 }
 
 /* ---------------------------------------------- Input -------------------------------------------- */
@@ -1328,11 +1326,11 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
     AKCanvas::pointerMoveEvent(e);
     arrange();
     const SkPoint p { pointerPos() };
+    m_dragged.move(p, Shift()); // Finer with Shift
 
     if (m_dragging)
     {
-        const float d { (p.x() - m_dragFrom.x()) - (p.y() - m_dragFrom.y()) };
-        m_plugin.set(m_dragParam, Value(m_dragParam, m_dragNorm + double(d) / (Shift() ? 2000.0 : 200.0)));
+        m_plugin.set(m_dragParam, Value(m_dragParam, m_dragNorm + double(m_dragged.travel()) / 200.0));
         redraw();
         return;
     }
@@ -1361,8 +1359,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
         m_dragging = false;
         m_dragParam = -1;
 
-        if (scene() && scene()->pointerGrab() == this)
-            scene()->setPointerGrab(nullptr);
+        grabPointer(false);
 
         redraw();
         return;
