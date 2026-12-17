@@ -7,6 +7,7 @@
 #pragma once
 
 #include <clap/plugin.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
