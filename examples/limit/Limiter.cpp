@@ -841,7 +841,7 @@ void Engine::block(const float *inL, const float *inR, const float *scL, const f
     const double unity { s.unityGain ? DbToGain(-s.gainDb) : 1.0 };
     const int bits { DitherBits[std::clamp(s.dither, 0, DitherCount - 1)] };
     const int total { latency(s.oversampling, s.truePeak) };
-    float tpReduction[Block];
+    float tpReduction[Block] {};
 
     for (int i = 0; i < frames; i++)
     {
@@ -868,7 +868,7 @@ void Engine::block(const float *inL, const float *inR, const float *scL, const f
     for (int i = 0; i < frames; i++)
         tpReduction[i] = std::max(tpReduction[i], float(reduction));
 
-    float meterL[Block], meterR[Block];
+    float meterL[Block] {}, meterR[Block] {};
 
     for (int i = 0; i < frames; i++)
     {

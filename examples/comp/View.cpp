@@ -56,8 +56,6 @@ using namespace AB;
 namespace
 {
 
-constexpr double Pi { 3.14159265358979323846 };
-
 /* Colors */
 constexpr SkColor Top { 0xFF22262D }, Bottom { 0xFF15171B };
 constexpr SkColor DisplayTop { 0xFF1A1D23 }, DisplayBottom { 0xFF101215 };
@@ -84,7 +82,7 @@ struct Control
     SkRect rect {};
     SkPoint center {};
     float radius { 0.f };
-    std::string name;
+    std::string name {};
     bool bipolar { false }, enabled { true }, on { false }, menu { false };
 
     bool hit(SkPoint p) const noexcept

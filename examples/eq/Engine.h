@@ -244,7 +244,6 @@ private:
     Iir m_iir;
     Oversampler m_oversampler;
     Convolver m_natural, m_linear;
-    int m_linearResolution { -1 };
     V2 *m_x { nullptr };
     float *m_a[2] {}, *m_b[2] {};
     float *m_delay[2] {};

@@ -27,7 +27,6 @@ constexpr double ChokeTime { 0.04 };      // A hand on a cymbal, the hi-hat clos
 constexpr double DrumRepeat { 0.15 };     // A drum hit again lets its sound go over this
 constexpr double CymbalRepeat { 0.6 };
 constexpr double HatRepeat { 0.12 };
-constexpr double StealTime { 0.01 };
 constexpr double DampenHold { 0.03 };     // Dampen shortens a sound after its attack
 constexpr int Candidates { 3 };           // Hits near the loudness asked for, picked from at random
 constexpr double Correction { 3.0 };      // dB: at most, toward the loudness asked for

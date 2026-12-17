@@ -77,7 +77,7 @@ struct Control
     SkRect rect {};
     SkPoint center {};
     float radius { 0.f };
-    std::string name;
+    std::string name {};
     bool on { false }, menu { false }, enabled { true };
     SkColor color { Accent };
 
