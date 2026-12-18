@@ -1,18 +1,16 @@
 /*
  * AudioBox Piano: the user interface, made with Kay (one node drawn with Skia).
  *
- * [ AudioBox Piano  Salamander Grand Piano V3 · Yamaha C5                       voices  output meter ]
- * [ TOUCH | DAMPERS | NOISES | TONE | TUNING | OUTPUT: knurled knobs with brass caps, LED switches    ]
- * [ the grand piano, from the bench: its case, the brass plate, the strings (copper bass crossing     ]
- * [ over the steel), the dampers. Strings glow and shake as their notes sound; dampers lift with the  ]
- * [ keys and the sustain pedal.                                                                      ]
+ * [ AudioBox Piano  Concert Grand · modeled      ◀ preset ▾ ▶       keys · modes · CPU   output meter ]
+ * [ PLAY | TUNING | HAMMERS | STRINGS | DAMPERS | ROOM: the page's groups of knobs and menus          ]
+ * [ the grand piano, from the bench: its case, the plate, the strings (copper bass crossing over the  ]
+ * [ steel), the dampers. Strings glow and shake as their notes sound; dampers lift with the keys,     ]
+ * [ the sustain pedal and the sostenuto.                                                              ]
  * [ the 88 keys (click, lower is louder, or drag), the lyre and its three pedals (click: hold one)   ]
- * [ credits                                              Note Names  Polyphony ▾                     ]
+ * [ what it's made of                                                                                 ]
  *
- * The first time the interface opens without the samples, it starts downloading them; a card on the
- * piano shows the progress (Cancel; then Download, or Try Again after a failure), then the loading.
- *
- * Knobs: drag (Shift: fine), the wheel, double click for the default.
+ * Knobs: drag (Shift: fine), the wheel, double click for the default. A change after a preset marks
+ * it edited (an asterisk); the arrows step through the presets.
  *
  * Copyright (C) Cuarzo Software. Licensed under the GNU Lesser General Public License 2.1 (see LICENSE).
  */
@@ -32,8 +30,6 @@
 #include <CZ/Core/Events/CZPointerLeaveEvent.h>
 #include <CZ/Core/Events/CZPointerMoveEvent.h>
 #include <CZ/Core/Events/CZPointerScrollEvent.h>
-#include <CZ/Ream/RPass.h>
-#include <CZ/Ream/RSurface.h>
 #include <CZ/skia/core/SkBlurTypes.h>
 #include <CZ/skia/core/SkCanvas.h>
 #include <CZ/skia/core/SkMaskFilter.h>
@@ -45,6 +41,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <functional>
 #include <string>
@@ -65,18 +62,18 @@ constexpr float Pi { 3.14159265358979f };
 /* Colors */
 constexpr SkColor Top { 0xFF25211E }, Bottom { 0xFF121010 };
 constexpr SkColor TextBright { 0xFFEDE8E2 }, TextDim { 0xFF9A9187 }, TextFaint { 0xFF655D55 };
-constexpr SkColor BarColor { 0xFF100E0D }, ErrorColor { 0xFFFF6A5A };
+constexpr SkColor BarColor { 0xFF100E0D };
 constexpr SkColor Accent { 0xFFE8B866 };       // Brass
 constexpr SkColor Glow { 0xFFFFC46B };
 constexpr SkColor MeterColor { 0xFF7FD18B }, MeterHot { 0xFFFF6A5A };
 
-constexpr float HeaderHeight { 54.f }, ControlsHeight { 150.f }, PedalsHeight { 70.f }, BarHeight { 30.f };
+constexpr float HeaderHeight { 54.f }, TabsHeight { 30.f }, ControlsHeight { 150.f }, PedalsHeight { 70.f }, BarHeight { 30.f };
 
-enum Id { IdDownload, IdCancel, IdPolyphony, IdNoteNames, IdPedal0 };
+enum Id { IdPresets, IdPrevious, IdNext, IdPedal0, IdPage0 = 100 };
 
 struct Control
 {
-    enum Kind { Knob, Toggle, Chip, Action, BarButton, Pedal };
+    enum Kind { Knob, Select, Tab, Action, BarButton, Pedal };
     Kind kind;
     int param { -1 };
     int id { -1 };
@@ -95,45 +92,90 @@ struct Control
     }
 };
 
+/// A plate of knobs, with the menus under them.
 struct Group
 {
     const char *name;
     std::vector<int> knobs;
-    std::vector<int> switches;
+    std::vector<int> menus;
 };
 
-const std::array<Group, 6> Groups { {
-    { "TOUCH", { Param::Dynamics, Param::Touch }, { Param::FastAttack } },
-    { "DAMPERS", { Param::Release, Param::Sympathetic }, {} },
-    { "NOISES", { Param::Hammer, Param::StringRes, Param::PedalNoise }, {} },
-    { "TONE", { Param::Brightness, Param::Width }, { Param::Perspective } },
-    { "TUNING", { Param::Tune, Param::Transpose }, { Param::Tuning } },
-    { "OUTPUT", { Param::Volume }, {} },
+struct Page
+{
+    const char *name;
+    std::vector<Group> groups;
+};
+
+const std::array<Page, 6> Pages { {
+    { "PLAY", {
+        { "INSTRUMENT", { Param::Volume, Param::Dynamics, Param::Touch }, { Param::Model } },
+        { "TONE", { Param::Hardness, Param::Brightness, Param::Sympathetic }, {} },
+        { "ROOM", { Param::Reverb, Param::Room, Param::Lid }, { Param::Perspective } },
+    } },
+    { "TUNING", {
+        { "TUNING", { Param::Tune, Param::Stretch }, { Param::Temperament } },
+        { "UNISONS", { Param::UnisonWidth, Param::Condition }, {} },
+        { "STRINGS", { Param::Inharmonicity }, {} },
+    } },
+    { "HAMMERS", {
+        { "FELT", { Param::Hardness, Param::HardnessVelocity, Param::Felt }, {} },
+        { "STRIKE", { Param::StrikePoint, Param::Brightness, Param::HammerNoise }, {} },
+        { "UNA CORDA", { Param::SoftLevel }, {} },
+    } },
+    { "STRINGS", {
+        { "DECAY", { Param::Sustain, Param::DirectSound, Param::Aftersound }, {} },
+        { "RESONANCE", { Param::Sympathetic, Param::Duplex, Param::Longitudinal }, {} },
+        { "SOUNDBOARD", { Param::BoardSize }, { Param::Model } },
+    } },
+    { "DAMPERS", {
+        { "DAMPERS", { Param::DamperPosition, Param::DampingTime, Param::LastDamper }, {} },
+        { "NOISES", { Param::ReleaseNoise, Param::PedalNoise, Param::ActionNoise }, {} },
+    } },
+    { "ROOM", {
+        { "MICROPHONES", { Param::Width, Param::Lid }, { Param::Perspective } },
+        { "ROOM", { Param::Reverb, Param::Room }, {} },
+        { "OUTPUT", { Param::Volume }, { Param::Quality } },
+    } },
 } };
 
 const char *KnobName(int param) noexcept
 {
     switch (param)
     {
-    case Param::Dynamics: return "DYNAMICS";
-    case Param::Touch: return "TOUCH";
-    case Param::Release: return "RELEASE";
-    case Param::Sympathetic: return "RESONANCE";
-    case Param::Hammer: return "HAMMERS";
-    case Param::StringRes: return "STRINGS";
-    case Param::PedalNoise: return "PEDALS";
-    case Param::Brightness: return "BRIGHTNESS";
-    case Param::Width: return "WIDTH";
     case Param::Tune: return "A4";
-    case Param::Transpose: return "TRANSPOSE";
-    case Param::Volume: return "VOLUME";
-    default: return Info(param).name;
+    case Param::Stretch: return "STRETCH";
+    case Param::UnisonWidth: return "UNISON WIDTH";
+    case Param::HardnessVelocity: return "AT FORTE";
+    case Param::StrikePoint: return "STRIKE POINT";
+    case Param::HammerNoise: return "KNOCK";
+    case Param::SoftLevel: return "SHIFT";
+    case Param::DirectSound: return "DIRECT SOUND";
+    case Param::Longitudinal: return "PHANTOMS";
+    case Param::BoardSize: return "SIZE";
+    case Param::DamperPosition: return "POSITION";
+    case Param::DampingTime: return "DAMPING";
+    case Param::LastDamper: return "LAST DAMPER";
+    case Param::ReleaseNoise: return "RELEASE";
+    case Param::PedalNoise: return "PEDALS";
+    case Param::ActionNoise: return "KEYS";
+    case Param::Sympathetic: return "SYMPATHETIC";
+    default: break;
     }
+
+    // The parameter's name, in capitals
+    static thread_local std::string upper;
+    upper = Info(param).name;
+
+    for (char &ch : upper)
+        ch = char(std::toupper(static_cast<unsigned char>(ch)));
+
+    return upper.c_str();
 }
 
 bool Bipolar(int param) noexcept
 {
-    return param == Param::Touch || param == Param::Brightness || param == Param::Transpose || param == Param::Tune;
+    const ParamInfo &info { Info(param) };
+    return param != Param::Volume && param != Param::Reverb && info.min < 0.0 && info.max > 0.0;
 }
 
 bool IsBlack(int key) noexcept
@@ -142,7 +184,6 @@ bool IsBlack(int key) noexcept
     return n == 1 || n == 3 || n == 6 || n == 8 || n == 10;
 }
 
-std::string Megabytes(int64_t bytes) { return Format("%.0f MB", double(bytes) / 1e6); }
 
 SkPaint Linear(SkPoint a, SkPoint b, SkColor from, SkColor to)
 {
@@ -383,17 +424,17 @@ private:
 
     void tick() noexcept;
     double get(int param) const noexcept { return m_plugin.params.get(param); }
-    Library &library() noexcept { return m_plugin.engine.library(); }
-    bool ready() noexcept { return library().ready(); }
+    int page() const noexcept { return std::clamp(m_plugin.view.page, 0, int(Pages.size()) - 1); }
 
     /* Geometry */
     void arrange() noexcept;
-    SkRect controls() const noexcept { return SkRect::MakeLTRB(14.f, HeaderHeight, m_w - 14.f, HeaderHeight + ControlsHeight); }
-    SkRect pianoArea() const noexcept { return SkRect::MakeLTRB(14.f, HeaderHeight + ControlsHeight + 6.f, m_w - 14.f, m_h - BarHeight - 2.f); }
+    SkRect tabs() const noexcept { return SkRect::MakeLTRB(14.f, HeaderHeight + 4.f, m_w - 14.f, HeaderHeight + TabsHeight); }
+    SkRect controls() const noexcept { return SkRect::MakeLTRB(14.f, HeaderHeight + TabsHeight, m_w - 14.f, HeaderHeight + TabsHeight + ControlsHeight); }
+    SkRect pianoArea() const noexcept { return SkRect::MakeLTRB(14.f, controls().bottom() + 6.f, m_w - 14.f, m_h - BarHeight - 2.f); }
+    SkRect presetRect() const noexcept;
     SkRect keyboard() const noexcept;
     SkRect caseBase() const noexcept; ///< The case: its width at the keyboard, how high it's drawn
     SkPoint project(Plan p) const noexcept;
-    SkRect card() const noexcept;
     SkRect keyRect(int key) const noexcept;
     int keyAt(SkPoint p, double *velocity) const noexcept;
 
@@ -403,7 +444,6 @@ private:
     void drawPiano(SkCanvas &c);
     void drawKeyboard(SkCanvas &c);
     void drawLyre(SkCanvas &c);
-    void drawCard(SkCanvas &c);
     void drawControl(SkCanvas &c, const Control &control, bool hot);
 
     /* Editing */
@@ -411,6 +451,8 @@ private:
     void press(const Control &control, SkPoint p);
     void action(int id, SkRect anchor);
     void play(int key, double velocity) noexcept;
+    void edited() noexcept { m_plugin.view.edited = true; }
+    void loadPreset(int index);
 
     Plugin &m_plugin;
     CZTimer m_timer;
@@ -421,13 +463,9 @@ private:
     /* What sounds */
     float m_level[128] {};
     float m_peak[2] { -200.f, -200.f };
+    float m_load { 0.f };
     UInt64 m_lastTick { 0 };
     double m_time { 0.0 };
-
-    /* The download's speed */
-    int64_t m_lastBytes { -1 };
-    double m_speed { 0.0 };
-    UInt64 m_speedAt { 0 };
 
     /* Interaction */
     int m_hover { -1 }, m_hoverKey { -1 };
@@ -451,13 +489,10 @@ Canvas::Canvas(Plugin &plugin, AKNode *parent) noexcept :
     m_timer([this](CZTimer *timer) { tick(); timer->start(33); })
 {
     layout().setFlex(1.f);
-    layout().setMinHeight(560.f);
+    layout().setMinHeight(600.f);
     setKeyboardFocusable(true);
     m_timer.start(33);
     setParent(parent);
-
-    // Opened for the first time without its sounds: they start downloading
-    plugin.engine.library().downloadOnce();
 }
 
 Canvas::~Canvas()
@@ -492,34 +527,17 @@ void Canvas::tick() noexcept
         m_peak[c] = std::max(db, m_peak[c] - float(30.0 * dt));
     }
 
-    // The download's speed (averaged over a few seconds)
-    Library &lib { library() };
-
-    if (lib.state() == Library::State::Downloading)
-    {
-        const int64_t bytes { lib.bytesDone() };
-
-        if (m_lastBytes < 0)
-        {
-            m_lastBytes = bytes;
-            m_speedAt = now;
-            m_speed = 0.0;
-        }
-        else if (now - m_speedAt >= 500)
-        {
-            const double instant { double(bytes - m_lastBytes) / (double(now - m_speedAt) / 1000.0) };
-            m_speed = m_speed <= 0.0 ? instant : m_speed * 0.7 + instant * 0.3;
-            m_lastBytes = bytes;
-            m_speedAt = now;
-        }
-    }
-    else
-        m_lastBytes = -1;
-
+    m_load = m_load * 0.8f + engine.load.load(std::memory_order_relaxed) * 0.2f;
     redraw();
 }
 
 /* -------------------------------------------- Geometry ------------------------------------------- */
+
+SkRect Canvas::presetRect() const noexcept
+{
+    const float w { std::clamp(m_w * 0.24f, 200.f, 280.f) };
+    return SkRect::MakeXYWH(m_w * 0.5f - w * 0.5f + 40.f, 14.f, w, 28.f);
+}
 
 SkRect Canvas::keyboard() const noexcept
 {
@@ -542,14 +560,6 @@ SkPoint Canvas::project(Plan p) const noexcept
     const SkRect b { caseBase() };
     const float shrink { 1.f - 0.2f * p.v };
     return { b.centerX() + (p.u - 0.5f) * b.width() * shrink, b.bottom() - b.height() * p.v };
-}
-
-SkRect Canvas::card() const noexcept
-{
-    const SkRect b { caseBase() };
-    const float w { std::min(580.f, b.width() - 60.f) }, h { 150.f };
-    const SkPoint c { project({ 0.48f, 0.5f }) };
-    return SkRect::MakeXYWH(c.x() - w * 0.5f, std::clamp(c.y() - h * 0.5f, b.top() + 4.f, std::max(b.top() + 4.f, b.bottom() - h - 4.f)), w, h);
 }
 
 SkRect Canvas::keyRect(int key) const noexcept
@@ -609,77 +619,92 @@ void Canvas::arrange() noexcept
     if (m_w <= 0.f)
         return;
 
-    /* The groups: as wide as their knobs */
+    /* The preset browser */
     {
+        const SkRect r { presetRect() };
+        Control previous { Control::BarButton, -1, IdPrevious };
+        previous.rect = SkRect::MakeXYWH(r.left() - 30.f, r.top(), 26.f, r.height());
+        previous.name = "";
+        m_controls.push_back(previous);
+
+        Control presets { Control::Select, -1, IdPresets };
+        presets.rect = r;
+        presets.name = std::string(PresetAt(m_plugin.view.preset).name) + (m_plugin.view.edited ? " *" : "");
+        presets.menu = true;
+        m_controls.push_back(presets);
+
+        Control next { Control::BarButton, -1, IdNext };
+        next.rect = SkRect::MakeXYWH(r.right() + 4.f, r.top(), 26.f, r.height());
+        next.name = "";
+        m_controls.push_back(next);
+    }
+
+    /* The pages' tabs */
+    {
+        const SkRect area { tabs() };
+        float x { area.left() + 4.f };
+
+        for (size_t i = 0; i < Pages.size(); i++)
+        {
+            Control tab { Control::Tab, -1, IdPage0 + int(i) };
+            tab.name = Pages[i].name;
+            const float w { SpacedWidth(tab.name, Font(9.f, true), 2.f) + 28.f };
+            tab.rect = SkRect::MakeLTRB(x, area.top(), x + w, area.bottom());
+            tab.on = int(i) == page();
+            m_controls.push_back(tab);
+            x += w + 2.f;
+        }
+    }
+
+    /* The page's groups: as wide as their knobs */
+    {
+        const Page &pg { Pages[size_t(page())] };
         const SkRect area { controls() };
         int slots { 0 };
 
-        for (const Group &g : Groups)
-            slots += int(g.knobs.size());
+        for (const Group &g : pg.groups)
+            slots += std::max(2, int(g.knobs.size()));
 
         const float gap { 10.f };
-        const float slot { (area.width() - gap * float(Groups.size() - 1)) / float(slots) };
-        float x { area.left() };
+        const float slot { std::min(150.f, (area.width() - gap * float(pg.groups.size() - 1)) / float(slots)) };
+        float total { gap * float(pg.groups.size() - 1) };
 
-        for (const Group &g : Groups)
+        for (const Group &g : pg.groups)
+            total += slot * float(std::max(2, int(g.knobs.size())));
+
+        float x { area.centerX() - total * 0.5f };
+
+        for (const Group &g : pg.groups)
         {
-            const float w { slot * float(g.knobs.size()) };
+            const float w { slot * float(std::max(2, int(g.knobs.size()))) };
             m_groupRects.push_back(SkRect::MakeLTRB(x, area.top() + 6.f, x + w, area.bottom() - 4.f));
-            const bool switches { !g.switches.empty() };
+            const bool menus { !g.menus.empty() };
+            const float knobSlot { w / float(g.knobs.size()) };
 
             for (size_t i = 0; i < g.knobs.size(); i++)
             {
                 Control k { Control::Knob, g.knobs[i] };
-                k.center = { x + slot * (float(i) + 0.5f), area.top() + (switches ? 66.f : 76.f) };
+                k.center = { x + knobSlot * (float(i) + 0.5f), area.top() + (menus ? 72.f : 80.f) };
                 k.radius = 19.f;
                 k.name = KnobName(g.knobs[i]);
                 k.bipolar = Bipolar(g.knobs[i]);
                 m_controls.push_back(k);
             }
 
-            for (int param : g.switches)
+            const float mw { std::min((w - 24.f) / float(std::max<size_t>(1, g.menus.size())) - 6.f, 210.f) };
+            float mx { x + w * 0.5f - (mw + 6.f) * float(g.menus.size()) * 0.5f + 3.f };
+
+            for (int param : g.menus)
             {
-                Control t { param == Param::FastAttack ? Control::Toggle : Control::Chip, param };
-                const float tw { std::min(w - 24.f, 132.f) };
-                t.rect = SkRect::MakeXYWH(x + (w - tw) * 0.5f, area.bottom() - 30.f, tw, 20.f);
-                t.name = param == Param::FastAttack ? "FAST ATTACK" : ValueText(param, get(param));
-                t.on = get(param) > 0.5;
-                m_controls.push_back(t);
+                Control s { Control::Select, param };
+                s.rect = SkRect::MakeXYWH(mx, area.bottom() - 30.f, mw, 21.f);
+                s.name = ValueText(param, get(param));
+                s.menu = true;
+                m_controls.push_back(s);
+                mx += mw + 6.f;
             }
 
             x += w + gap;
-        }
-    }
-
-    /* The card's buttons */
-    if (!ready())
-    {
-        const SkRect r { card() };
-        Control b { Control::Action, -1 };
-        b.rect = SkRect::MakeXYWH(r.right() - 168.f, r.bottom() - 44.f, 150.f, 28.f);
-
-        switch (library().state())
-        {
-        case Library::State::Missing:
-            b.id = IdDownload;
-            b.name = "Download " + Megabytes(library().bytesTotal());
-            b.primary = true;
-            m_controls.push_back(b);
-            break;
-        case Library::State::Failed:
-            b.id = IdDownload;
-            b.name = "Try Again";
-            b.primary = true;
-            m_controls.push_back(b);
-            break;
-        case Library::State::Downloading:
-            b.id = IdCancel;
-            b.name = "Cancel";
-            b.rect = SkRect::MakeXYWH(r.right() - 104.f, r.bottom() - 44.f, 86.f, 28.f);
-            m_controls.push_back(b);
-            break;
-        default:
-            break;
         }
     }
 
@@ -697,25 +722,6 @@ void Canvas::arrange() noexcept
             pedal.on = m_pedalHeld[p];
             m_controls.push_back(pedal);
         }
-    }
-
-    /* The bar */
-    {
-        const float y { m_h - BarHeight + 4.f }, h { BarHeight - 8.f };
-        float right { m_w - 8.f };
-
-        auto bar = [&](int param, int id, const std::string &name, float width, bool menu, bool on) {
-            Control b { Control::BarButton, param, id };
-            b.rect = SkRect::MakeLTRB(right - width, y, right, y + h);
-            b.name = name;
-            b.menu = menu;
-            b.on = on;
-            m_controls.push_back(b);
-            right -= width + 4.f;
-        };
-
-        bar(Param::Polyphony, IdPolyphony, "Polyphony " + ValueText(Param::Polyphony, get(Param::Polyphony)), 124.f, true, false);
-        bar(-1, IdNoteNames, "Note Names", 96.f, false, m_plugin.view.noteNames);
     }
 }
 
@@ -744,17 +750,20 @@ void Canvas::draw(SkCanvas &c, const SkSize &size)
     drawLyre(c);
     drawKeyboard(c);
 
-    if (!ready())
-        drawCard(c);
-
     SkPaint p;
     p.setColor(BarColor);
     c.drawRect(SkRect::MakeLTRB(0.f, m_h - BarHeight, m_w, m_h), p);
     p.setColor(0x14FFFFFF);
     c.drawRect(SkRect::MakeLTRB(0.f, m_h - BarHeight, m_w, m_h - BarHeight + 1.f), p);
 
-    // Credits (the samples' license asks for them)
-    Text(c, "Samples: Salamander Grand Piano V3 by Alexander Holm (CC-BY 3.0)", 14.f, m_h - 11.f, Font(10.f), TextFaint);
+    // What it is made of, and what the engine does now
+    Text(c, "Physically modeled: strings, hammers, dampers and soundboard. Measured from the University of Iowa's piano recordings.",
+         14.f, m_h - 11.f, Font(10.f), TextFaint);
+    const int keys { m_plugin.engine.keysNow.load(std::memory_order_relaxed) };
+    const int modes { m_plugin.engine.modesNow.load(std::memory_order_relaxed) };
+    const std::string status { Format(keys == 1 ? "%.0f key" : "%.0f keys", keys) + "  ·  " + Format("%.0f modes", modes) + "  ·  " +
+                               Format("CPU %.0f %%", double(m_load) * 100.0) };
+    Text(c, status, m_w - 14.f, m_h - 11.f, Font(10.5f), TextDim, 1);
 
     for (size_t i = 0; i < m_controls.size(); i++)
     {
@@ -771,7 +780,7 @@ void Canvas::drawHeader(SkCanvas &c)
     Spaced(c, "AUDIOBOX", 18.f + SpacedWidth("AUDIOBOX", small, 2.5f) * 0.5f, 22.f, small, Accent, 2.5f);
     Text(c, "Piano", 18.f, 44.f, Font(21.f), TextBright);
     const float after { 18.f + TextWidth("Piano", Font(21.f)) + 14.f };
-    Text(c, "Salamander Grand Piano V3  ·  Yamaha C5", after, 43.f, Font(11.f), TextDim);
+    Text(c, std::string(ModelName(int(std::lrint(get(Param::Model))))) + "  ·  modeled", after, 43.f, Font(11.f), TextDim);
 
     // A brass rule under the header
     {
@@ -802,12 +811,6 @@ void Canvas::drawHeader(SkCanvas &c)
     }
 
     Text(c, "OUT", x - 8.f, 34.f, Font(9.f, true), TextFaint, 1);
-
-    if (ready())
-    {
-        const int voices { m_plugin.engine.voicesNow.load(std::memory_order_relaxed) };
-        Text(c, Format(voices == 1 ? "%.0f voice" : "%.0f voices", voices), x - 44.f, 34.f, Font(10.5f), TextDim, 1);
-    }
 }
 
 void Canvas::drawGroups(SkCanvas &c)
@@ -815,7 +818,13 @@ void Canvas::drawGroups(SkCanvas &c)
     SkPaint p;
     p.setAntiAlias(true);
 
-    for (size_t i = 0; i < Groups.size() && i < m_groupRects.size(); i++)
+    // The tabs' baseline
+    p.setColor(Alpha(Accent, 0.18f));
+    c.drawRect(SkRect::MakeLTRB(tabs().left(), tabs().bottom() - 1.f, tabs().right(), tabs().bottom()), p);
+
+    const Page &pg { Pages[size_t(page())] };
+
+    for (size_t i = 0; i < pg.groups.size() && i < m_groupRects.size(); i++)
     {
         const SkRect r { m_groupRects[i] };
         const SkRRect rr { SkRRect::MakeRectXY(r, 9.f, 9.f) };
@@ -832,9 +841,9 @@ void Canvas::drawGroups(SkCanvas &c)
 
         // Its engraved name, a brass line each side
         const SkFont font { Font(8.5f, true) };
-        Spaced(c, Groups[i].name, r.centerX(), r.top() + 17.f, font, Alpha(Accent, 0.9f), 2.f);
+        Spaced(c, pg.groups[i].name, r.centerX(), r.top() + 17.f, font, Alpha(Accent, 0.9f), 2.f);
         p.setColor(Alpha(Accent, 0.22f));
-        const float half { SpacedWidth(Groups[i].name, font, 2.f) * 0.5f + 8.f };
+        const float half { SpacedWidth(pg.groups[i].name, font, 2.f) * 0.5f + 8.f };
 
         if (r.width() * 0.5f - half > 22.f)
         {
@@ -846,7 +855,7 @@ void Canvas::drawGroups(SkCanvas &c)
 
 void Canvas::drawPiano(SkCanvas &c)
 {
-    const bool on { ready() };
+    const bool on { true };
     const SkRect base { caseBase() };
     Engine &engine { m_plugin.engine };
     SkPaint p;
@@ -998,10 +1007,11 @@ void Canvas::drawPiano(SkCanvas &c)
     for (int k = FirstKey; k < 50; k++)
         drawString(k, true);
 
-    // The dampers (up to F6): felt blocks on the strings, lifted by their key or the sustain pedal
+    // The dampers (up to the last one): felt blocks on the strings, lifted by their key or the sustain pedal
     const bool sustain { on && engine.pedalNow[0].load(std::memory_order_relaxed) > 0.5f };
+    const int lastDamper { int(std::lrint(get(Param::LastDamper))) };
 
-    for (int k = FirstKey; k < 89; k++)
+    for (int k = FirstKey; k <= lastDamper; k++)
     {
         const StringLine s { StringOf(k) };
         const float t { k < 50 ? 0.08f : 0.12f };
@@ -1047,7 +1057,7 @@ void Canvas::drawPiano(SkCanvas &c)
 void Canvas::drawKeyboard(SkCanvas &c)
 {
     const SkRect r { keyboard() };
-    const bool on { ready() };
+    const bool on { true };
     Engine &engine { m_plugin.engine };
     SkPaint p;
     p.setAntiAlias(true);
@@ -1096,7 +1106,7 @@ void Canvas::drawKeyboard(SkCanvas &c)
                     c.drawRect(body, p);
                 }
 
-                if (m_plugin.view.noteNames && k % 12 == 0)
+                if (k % 12 == 0)
                     Text(c, Format("C%.0f", k / 12 - 1), key.centerX(), body.bottom() - 9.f, Font(8.5f, true), 0xFF8C857B, 0);
             }
             else
@@ -1128,13 +1138,6 @@ void Canvas::drawKeyboard(SkCanvas &c)
 
     // A shadow from the fallboard onto the keys
     c.drawRect(SkRect::MakeLTRB(r.left(), r.top(), r.right(), r.top() + 10.f), Linear({ 0.f, r.top() }, { 0.f, r.top() + 10.f }, 0x50000000, 0x00000000));
-
-    // Not ready: the keys rest
-    if (!on)
-    {
-        p.setColor(0x70000000);
-        c.drawRect(SkRect::MakeLTRB(r.left(), r.top() - 3.f, r.right(), r.bottom()), p);
-    }
 }
 
 void Canvas::drawLyre(SkCanvas &c)
@@ -1163,129 +1166,6 @@ void Canvas::drawLyre(SkCanvas &c)
     c.drawRect(SkRect::MakeLTRB(box.left() + 4.f, box.top(), box.right() - 4.f, box.top() + 1.f), p);
 }
 
-void Canvas::drawCard(SkCanvas &c)
-{
-    Library &lib { library() };
-    const SkRect r { card() };
-    SkPaint p;
-    p.setAntiAlias(true);
-
-    // The piano dims under it
-    p.setColor(0x80000000);
-    c.drawRect(SkRect::MakeLTRB(0.f, caseBase().top() - 4.f, m_w, caseBase().bottom()), p);
-
-    c.drawRRect(SkRRect::MakeRectXY(r.makeOffset(0.f, 6.f), 12.f, 12.f), Blurred(0xC0000000, 12.f));
-    c.drawRRect(SkRRect::MakeRectXY(r, 12.f, 12.f), Linear({ 0.f, r.top() }, { 0.f, r.bottom() }, 0xF22A2623, 0xF2181614));
-    p.setStyle(SkPaint::kStroke_Style);
-    p.setColor(Alpha(Accent, 0.4f));
-    c.drawRRect(SkRRect::MakeRectXY(r, 12.f, 12.f), p);
-    p.setStyle(SkPaint::kFill_Style);
-
-    const float x { r.left() + 22.f };
-    float y { r.top() + 32.f };
-
-    auto progress = [&](double fraction) {
-        const float right { lib.state() == Library::State::Downloading ? r.right() - 122.f : r.right() - 22.f };
-        const SkRect track { SkRect::MakeLTRB(x, r.bottom() - 34.f, right, r.bottom() - 26.f) };
-        p.setColor(0xFF0B0A09);
-        c.drawRRect(SkRRect::MakeRectXY(track, 4.f, 4.f), p);
-        const float w { track.width() * float(std::clamp(fraction, 0.0, 1.0)) };
-
-        if (w < 1.f)
-        {
-            // Starting: a pulse
-            p.setColor(Alpha(Accent, 0.15f + 0.15f * std::sin(float(m_time) * 4.f)));
-            c.drawRRect(SkRRect::MakeRectXY(track, 4.f, 4.f), p);
-            return;
-        }
-
-        const SkRect fill { SkRect::MakeXYWH(track.left(), track.top(), w, track.height()) };
-        c.drawRRect(SkRRect::MakeRectXY(fill, 4.f, 4.f), Blurred(Alpha(Glow, 0.45f), 4.f));
-        c.drawRRect(SkRRect::MakeRectXY(fill, 4.f, 4.f), Linear({ fill.left(), 0.f }, { fill.right(), 0.f }, 0xFFB98A45, Accent));
-
-        // A shine running along it
-        const float run { float(std::fmod(m_time * 0.6, 1.0)) };
-        const float sx { fill.left() + (fill.width() + 60.f) * run - 30.f };
-        c.save();
-        c.clipRRect(SkRRect::MakeRectXY(fill, 4.f, 4.f), true);
-        SkPaint shine;
-        const SkPoint pts[2] { { sx - 30.f, 0.f }, { sx + 30.f, 0.f } };
-        const SkColor colors[3] { 0x00FFFFFF, 0x60FFFFFF, 0x00FFFFFF };
-        shine.setShader(SkGradientShader::MakeLinear(pts, colors, nullptr, 3, SkTileMode::kClamp));
-        c.drawRect(fill, shine);
-        c.restore();
-    };
-
-    switch (lib.state())
-    {
-    case Library::State::Missing:
-        Text(c, "The piano's sounds aren't installed", x, y, Font(15.f, true), TextBright);
-        y += 24.f;
-        Text(c, "ABPiano plays the Salamander Grand Piano V3, a Yamaha C5 recorded by Alexander", x, y, Font(11.f), TextDim);
-        y += 17.f;
-        Text(c, "Holm: 641 samples, " + Megabytes(lib.bytesTotal()) + ", downloaded once for every AudioBox Piano.", x, y, Font(11.f), TextDim);
-        y += 17.f;
-        Text(c, "Into " + lib.directory(), x, y, Font(10.f), TextFaint);
-        break;
-    case Library::State::Downloading:
-    {
-        const int64_t done { lib.bytesDone() }, total { lib.bytesTotal() };
-        const double fraction { double(done) / double(std::max<int64_t>(total, 1)) };
-        Text(c, "Downloading the piano's sounds", x, y, Font(15.f, true), TextBright);
-        Text(c, Format("%.0f %%", fraction * 100.0), r.right() - 22.f, y, Font(15.f, true), Accent, 1);
-        y += 24.f;
-        std::string line { Format("%.1f", double(done) / 1e6) + " of " + Megabytes(total) };
-
-        if (m_speed > 1000.0)
-        {
-            line += Format("  ·  %.1f MB/s", m_speed / 1e6);
-            const double left { double(total - done) / m_speed };
-            line += left >= 60.0 ? Format("  ·  about %.0f min left", std::ceil(left / 60.0)) : Format("  ·  about %.0f s left", std::ceil(left));
-        }
-
-        Text(c, line, x, y, Font(11.f), TextDim);
-        y += 17.f;
-        Text(c, "The Salamander Grand Piano V3, once for every AudioBox Piano", x, y, Font(10.f), TextFaint);
-        progress(fraction);
-        break;
-    }
-    case Library::State::Loading:
-        Text(c, "Loading the piano…", x, y, Font(15.f, true), TextBright);
-        y += 24.f;
-        Text(c, Format("%.0f", lib.filesLoaded()) + " of " + Format("%.0f", lib.filesTotal()) + " samples", x, y, Font(11.f), TextDim);
-        progress(double(lib.filesLoaded()) / double(std::max(lib.filesTotal(), 1)));
-        break;
-    case Library::State::Failed:
-    {
-        Text(c, "The download didn't finish", x, y, Font(15.f, true), ErrorColor);
-        y += 24.f;
-        std::string message { lib.message() };
-        const SkFont font { Font(11.f) };
-
-        // On as many lines as it takes (up to three)
-        for (int line = 0; line < 3 && !message.empty(); line++)
-        {
-            size_t fit { message.size() };
-
-            while (fit > 0 && TextWidth(message.substr(0, fit), font) > r.width() - 44.f)
-            {
-                const size_t space { message.rfind(' ', fit - 1) };
-                fit = space == std::string::npos || space == 0 ? fit - 1 : space;
-            }
-
-            Text(c, message.substr(0, fit), x, y, font, TextDim);
-            message.erase(0, std::min(message.size(), fit + 1));
-            y += 17.f;
-        }
-
-        Text(c, "What came is kept: it goes on from there.", x, r.bottom() - 24.f, Font(10.f), TextFaint);
-        break;
-    }
-    default:
-        break;
-    }
-}
-
 void Canvas::drawControl(SkCanvas &c, const Control &control, bool hot)
 {
     SkPaint p;
@@ -1303,41 +1183,46 @@ void Canvas::drawControl(SkCanvas &c, const Control &control, bool hot)
         Text(c, ValueText(control.param, value), at.x(), at.y() + r + 20.f, Font(10.5f), hot ? TextBright : 0xFFCFC8BF, 0);
         break;
     }
-    case Control::Toggle:
+    case Control::Select:
     {
-        // A switch with its LED
+        // A menu: its value, a chevron
         const SkRect r { control.rect };
-        c.drawRRect(SkRRect::MakeRectXY(r, 5.f, 5.f), Linear({ 0.f, r.top() }, { 0.f, r.bottom() }, hot ? 0xFF3A3532 : 0xFF2E2A27, 0xFF161412));
+        const bool preset { control.id == IdPresets };
+        c.drawRRect(SkRRect::MakeRectXY(r, 5.f, 5.f), Linear({ 0.f, r.top() }, { 0.f, r.bottom() }, hot ? 0xFF3A3532 : 0xFF2B2724, 0xFF151311));
         p.setStyle(SkPaint::kStroke_Style);
-        p.setColor(0x1CFFFFFF);
+        p.setColor(preset ? Alpha(Accent, hot ? 0.55f : 0.35f) : 0x1CFFFFFF);
         c.drawRRect(SkRRect::MakeRectXY(r, 5.f, 5.f), p);
         p.setStyle(SkPaint::kFill_Style);
-        const SkPoint led { r.left() + 12.f, r.centerY() };
+        if (preset)
+            Text(c, control.name, r.centerX() - 6.f, r.centerY() + 4.5f, Font(13.f, true), TextBright, 0);
+        else
+        {
+            // What it chooses, small on the left; the choice on the right
+            const std::string label { control.param == Param::Model ? "MODEL" : KnobName(control.param) };
+            Text(c, label, r.left() + 9.f, r.centerY() + 3.f, Font(8.f, true), TextFaint);
+            Text(c, control.name, r.right() - 22.f, r.centerY() + 3.5f, Font(10.5f), hot ? TextBright : 0xFFCFC8BF, 1);
+        }
 
-        if (control.on)
-            c.drawCircle(led.x(), led.y(), 4.f, Blurred(Alpha(Glow, 0.8f), 3.f));
-
-        p.setColor(control.on ? 0xFFFFD58A : 0xFF3E3833);
-        c.drawCircle(led.x(), led.y(), 3.f, p);
-        Text(c, control.name, r.centerX() + 7.f, r.centerY() + 3.5f, Font(9.f, true), control.on ? TextBright : TextDim, 0);
+        DrawIcon(c, Icon::Down, r.right() - 12.f, r.centerY(), 3.f, TextDim);
         break;
     }
-    case Control::Chip:
+    case Control::Tab:
     {
-        // Two positions, the chosen one lit
         const SkRect r { control.rect };
-        p.setColor(0xFF121110);
-        c.drawRRect(SkRRect::MakeRectXY(r, 5.f, 5.f), p);
-        const std::string a { ValueText(control.param, 0.0) }, b { ValueText(control.param, 1.0) };
-        const float half { r.width() * 0.5f };
-        const SkRect lit { SkRect::MakeXYWH(r.left() + (control.on ? half : 0.f) + 1.f, r.top() + 1.f, half - 2.f, r.height() - 2.f) };
-        c.drawRRect(SkRRect::MakeRectXY(lit, 4.f, 4.f), Linear({ 0.f, lit.top() }, { 0.f, lit.bottom() }, 0xFF4A4038, 0xFF2A2420));
-        p.setStyle(SkPaint::kStroke_Style);
-        p.setColor(Alpha(Accent, hot ? 0.6f : 0.4f));
-        c.drawRRect(SkRRect::MakeRectXY(lit, 4.f, 4.f), p);
-        p.setStyle(SkPaint::kFill_Style);
-        Text(c, a, r.left() + half * 0.5f, r.centerY() + 3.5f, Font(9.5f, !control.on), control.on ? TextFaint : Accent, 0);
-        Text(c, b, r.left() + half * 1.5f, r.centerY() + 3.5f, Font(9.5f, control.on), control.on ? Accent : TextFaint, 0);
+
+        if (control.on || hot)
+        {
+            p.setColor(control.on ? Alpha(Accent, 0.12f) : 0x0CFFFFFF);
+            c.drawRRect(SkRRect::MakeRectXY(r.makeInset(0.f, 3.f), 5.f, 5.f), p);
+        }
+
+        if (control.on)
+        {
+            p.setColor(Accent);
+            c.drawRect(SkRect::MakeLTRB(r.left() + 8.f, r.bottom() - 2.f, r.right() - 8.f, r.bottom()), p);
+        }
+
+        Spaced(c, control.name, r.centerX(), r.centerY() + 3.5f, Font(9.f, true), control.on ? Accent : hot ? TextBright : TextDim, 2.f);
         break;
     }
     case Control::Action:
@@ -1364,7 +1249,7 @@ void Canvas::drawControl(SkCanvas &c, const Control &control, bool hot)
         // A brass pedal coming out of the lyre's box, pressed as far as it's down
         const SkRect r { control.rect };
         const int index { control.id - IdPedal0 };
-        const float amount { ready() ? m_plugin.engine.pedalNow[index].load(std::memory_order_relaxed) : 0.f };
+        const float amount { m_plugin.engine.pedalNow[index].load(std::memory_order_relaxed) };
         const float press { amount * 3.f };
         const float cx { r.centerX() }, top { r.top() + press };
         SkPathBuilder b;
@@ -1395,6 +1280,12 @@ void Canvas::drawControl(SkCanvas &c, const Control &control, bool hot)
         const SkRect r { control.rect };
         p.setColor(control.on ? Alpha(Accent, 0.22f) : hot ? 0xFF3C3733 : 0x00000000);
         c.drawRRect(SkRRect::MakeRectXY(r, 5.f, 5.f), p);
+        if (control.id == IdPrevious || control.id == IdNext)
+        {
+            DrawIcon(c, control.id == IdPrevious ? Icon::Left : Icon::Right, r.centerX(), r.centerY(), 4.f, hot ? TextBright : TextDim);
+            break;
+        }
+
         Text(c, control.name, r.centerX() - (control.menu ? 6.f : 0.f), r.centerY() + 4.f, Font(11.f), control.on ? Accent : TextBright, 0);
 
         if (control.menu)
@@ -1409,11 +1300,6 @@ void Canvas::drawControl(SkCanvas &c, const Control &control, bool hot)
 
 int Canvas::controlAt(SkPoint p) const noexcept
 {
-    // The card's buttons first (they're over the piano)
-    for (size_t i = 0; i < m_controls.size(); i++)
-        if (m_controls[i].kind == Control::Action && m_controls[i].hit(p))
-            return int(i);
-
     for (size_t i = 0; i < m_controls.size(); i++)
         if (m_controls[i].hit(p))
             return int(i);
@@ -1435,24 +1321,27 @@ void Canvas::play(int key, double velocity) noexcept
         m_plugin.engine.uiNote(key, velocity);
 }
 
+void Canvas::loadPreset(int index)
+{
+    const int count { PresetCount() };
+    m_plugin.loadPreset(((index % count) + count) % count);
+    redraw();
+}
+
 void Canvas::action(int id, SkRect anchor)
 {
     switch (id)
     {
-    case IdDownload: library().download(); break;
-    case IdCancel: library().cancel(); break;
-    case IdNoteNames: m_plugin.view.noteNames = !m_plugin.view.noteNames; break;
-    case IdPolyphony:
+    case IdPrevious: loadPreset(m_plugin.view.preset - 1); break;
+    case IdNext: loadPreset(m_plugin.view.preset + 1); break;
+    case IdPresets:
     {
-        std::vector<Menu::Item> items { Menu::Header("Polyphony (notes)") };
-        const int current { int(get(Param::Polyphony)) };
+        std::vector<Menu::Item> items { Menu::Header("Presets") };
 
-        for (int n : { 16, 32, 48, 64, 96, 128 })
-            items.push_back(Menu::Entry(Format("%.0f", n), n, current == n));
+        for (int i = 0; i < PresetCount(); i++)
+            items.push_back(Menu::Entry(PresetAt(i).name, i, i == m_plugin.view.preset));
 
-        const bool above { anchor.bottom() > m_h * 0.6f };
-        m_menu.open(std::move(items), above ? SkPoint { anchor.left(), anchor.top() } : SkPoint { anchor.left(), anchor.bottom() }, above, m_w, m_h,
-                    [this](int n) { m_plugin.change(Param::Polyphony, n); });
+        m_menu.open(std::move(items), { anchor.left(), anchor.bottom() }, false, m_w, m_h, [this](int i) { loadPreset(i); });
         break;
     }
     default:
@@ -1462,6 +1351,9 @@ void Canvas::action(int id, SkRect anchor)
             m_pedalHeld[pedal] = !m_pedalHeld[pedal];
             m_plugin.engine.uiPedal(pedal, m_pedalHeld[pedal] ? 1.0 : 0.0);
         }
+        else if (id >= IdPage0 && id < IdPage0 + int(Pages.size()))
+            m_plugin.view.page = id - IdPage0;
+
         break;
     }
 
@@ -1475,6 +1367,7 @@ void Canvas::press(const Control &control, SkPoint p)
         if (doubleClick())
         {
             m_plugin.change(control.param, Info(control.param).def);
+            edited();
             redraw();
             return;
         }
@@ -1485,24 +1378,32 @@ void Canvas::press(const Control &control, SkPoint p)
         m_dragNorm = Norm(control.param, get(control.param));
         m_plugin.begin(control.param);
         grabPointer(true);
-
         return;
     }
 
-    if (control.kind == Control::Chip)
+    if (control.kind == Control::Select && control.param >= 0)
     {
-        // The half clicked
-        m_plugin.change(control.param, p.x() >= control.rect.centerX() ? 1.0 : 0.0);
+        // A parameter's menu: its values
+        const int param { control.param };
+        const ParamInfo &info { Info(param) };
+        std::vector<Menu::Item> items { Menu::Header(info.name) };
+        const int current { int(std::lrint(get(param))) };
+
+        for (int v = int(info.min); v <= int(info.max); v++)
+            items.push_back(Menu::Entry(ValueText(param, v), v, v == current));
+
+        const SkRect r { control.rect };
+        const bool above { r.bottom() > m_h * 0.6f };
+        m_menu.open(std::move(items), above ? SkPoint { r.left(), r.top() } : SkPoint { r.left(), r.bottom() }, above, m_w, m_h, [this, param](int v) {
+            m_plugin.change(param, v);
+            edited();
+            redraw();
+        });
         redraw();
         return;
     }
 
-    if (control.param >= 0 && control.kind == Control::Toggle)
-        m_plugin.change(control.param, get(control.param) > 0.5 ? 0.0 : 1.0);
-    else
-        action(control.id, control.rect);
-
-    redraw();
+    action(control.id, control.rect);
 }
 
 /* ---------------------------------------------- Input -------------------------------------------- */
@@ -1519,6 +1420,7 @@ void Canvas::pointerMoveEvent(const CZPointerMoveEvent &e)
     case Drag::Knob:
     {
         m_plugin.set(m_dragParam, Value(m_dragParam, m_dragNorm + double(m_dragged.travel()) / 200.0));
+        edited();
         redraw();
         return;
     }
@@ -1597,7 +1499,7 @@ void Canvas::pointerButtonEvent(const CZPointerButtonEvent &e)
 
     double velocity { 0.7 };
 
-    if (const int key { keyAt(p, &velocity) }; key >= 0 && ready())
+    if (const int key { keyAt(p, &velocity) }; key >= 0)
     {
         m_drag = Drag::Keys;
         play(key, velocity);
@@ -1623,6 +1525,7 @@ void Canvas::pointerScrollEvent(const CZPointerScrollEvent &e)
         const int param { m_controls[size_t(index)].param };
         const double step { Info(param).stepped ? 1.0 / (Info(param).max - Info(param).min) : Shift() ? 0.002 : 0.02 };
         m_plugin.change(param, Value(param, Norm(param, get(param)) + (steps > 0.0 ? 1.0 : -1.0) * std::max(std::abs(steps) * step, Info(param).stepped ? step : 0.0)));
+        edited();
         redraw();
     }
 }

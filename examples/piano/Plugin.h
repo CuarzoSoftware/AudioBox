@@ -12,33 +12,29 @@
 #include <audiobox/kay-ui.h>
 #include <clap/clap.h>
 
-#include <atomic>
 #include <memory>
-#include <string>
 
 namespace Piano
 {
 
 class View;
 
-/// How the interface looks (saved with the plug-in, not parameters).
+/// How the interface looks and which preset it started from (saved with the plug-in, not parameters).
 struct ViewSettings
 {
-    bool noteNames { true }; ///< The C keys' names on the keyboard
+    int preset { 0 };
+    bool edited { false };   ///< A parameter changed since the preset
+    int page { 0 };          ///< The panel shown
 };
-
-/// A parameter's value as the interface and the host show it ("440.0 Hz", "Retuned", "73 %"…).
-std::string ValueText(int index, double value);
-
-/// A parameter on its knob's 0 … 1 scale (Release logarithmic), and back.
-double Norm(int index, double value) noexcept;
-double Value(int index, double norm) noexcept;
 
 struct Plugin : AB::PluginBase<Plugin, View>
 {
     Params params;
     Engine engine { params };
     ViewSettings view;
+
+    /// Sets every parameter as preset @p index does (telling the host).
+    void loadPreset(int index);
 };
 
 /// The user interface (View.cpp): built inside the host's node.

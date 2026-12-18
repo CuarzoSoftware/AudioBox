@@ -1,19 +1,22 @@
-# The processing and the sample library, without a user interface: the plug-in and the tests link
-# it. FLAC decoding: dr_flac (third_party/dr_libs); downloads: the system's libcurl, loaded at run time
+# The processing, without a user interface: the plug-in, the tests and the calibration link it. The
+# room is AudioBox Verb's (verb_dsp)
 piano_dsp = static_library(
     'piano-dsp',
-    'Library.cpp',
-    'Piano.cpp',
-    include_directories : include_directories('../../third_party/dr_libs', is_system : true),
+    'Engine.cpp',
+    'Model.cpp',
+    'Params.cpp',
+    'Soundboard.cpp',
+    include_directories : [eq_inc, hiir_inc, include_directories('../verb')],
     cpp_args : ['-O3', '-ffp-contract=fast'],
-    dependencies : [dependency('threads'), meson.get_compiler('cpp').find_library('dl', required : false)],
+    dependencies : [verb_dsp_dep, dependency('threads')],
+    link_with : pffft_lib,
     pic : true,
     gnu_symbol_visibility : 'hidden')
 
-piano_dsp_dep = declare_dependency(link_with : piano_dsp, dependencies : dependency('threads'))
+piano_dsp_dep = declare_dependency(link_with : [piano_dsp, pffft_lib], dependencies : [verb_dsp_dep, dependency('threads')])
 
 piano_test = executable('piano-test', 'Test.cpp', dependencies : [piano_dsp_dep, cz_audiobox_dep])
-test('piano', piano_test, timeout : 300)
+test('piano', piano_test, timeout : 600)
 
 shared_module(
     'audiobox-piano',

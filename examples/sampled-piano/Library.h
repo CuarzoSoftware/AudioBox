@@ -1,5 +1,5 @@
 /*
- * AudioBox Piano: its sounds, the Salamander Grand Piano V3 (a Yamaha C5 by Alexander Holm, CC-BY 3.0).
+ * AudioBox Sampled Piano: its sounds, the Salamander Grand Piano V3 (a Yamaha C5 by Alexander Holm, CC-BY 3.0).
  *
  * The plug-in doesn't carry them: on request it downloads them (743 MB of FLAC files, pinned to one
  * commit of the sfzinstruments/SalamanderGrandPiano repository, every file's size checked) into

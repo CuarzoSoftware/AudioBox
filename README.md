@@ -344,9 +344,9 @@ The examples share `examples/common`:
 - fonts, text, icons, knobs and the pop-up menu (`Ui.h`);
 - the queue of parameter edits sent to the host, and the state's stream helpers (`Clap.h`).
 
-## Example: Piano
+## Example: Sampled Piano
 
-`examples/piano`: ABPiano, a sampled grand piano. It plays the
+`examples/sampled-piano`: ABSampledPiano, a sampled grand piano. It plays the
 [Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano): a Yamaha C5
 recorded by Alexander Holm, sampled in minor thirds with 16 velocity layers, chromatic hammer
 noises, three layers of string resonance and pedal noises. The samples are licensed under
@@ -394,7 +394,7 @@ what they change: touch, dampers, noises, tone, tuning and output. The keys ligh
 click a key to play it (lower on the key is louder) or drag across the keys. The lyre's pedals show
 how far down they are; click one to hold it down.
 
-`meson test` (the `piano` test) works on made-up samples: sines whose pitch and level show which
+`meson test` (the `sampled-piano` test) works on made-up samples: sines whose pitch and level show which
 sample played. It checks:
 
 - the pitch of every key (a region's sample pitched up to a semitone), at 48 and 44.1 kHz;
@@ -407,7 +407,7 @@ sample played. It checks:
 - all 88 keys at once, with their CPU use.
 
 When the samples are installed, it also loads them and plays the real piano, including a real-time
-run with over 100 voices that must not underrun. `piano-test --download` downloads them first.
+run with over 100 voices that must not underrun. `sampled-piano-test --download` downloads them first.
 
 ## Example: Drums
 
@@ -472,6 +472,152 @@ voice limit, and random notes and settings for NaNs. When the kit is installed, 
 key of the real kit, checks the microphones, and renders a hard groove, timing it.
 `drums-test --download` downloads and prepares the kit first.
 
+## Example: Synth
+
+`examples/synth`: ABSynth, a polyphonic synthesizer that makes its sounds itself (no samples). It
+has three generators. Each one can be any of twelve engines, and they can be layered:
+
+- **Analog**: band-limited waves (PolyBLEP) that morph from sine to triangle, saw and square, pulse
+  width, hard sync, a sub oscillator, a wavefolder, drift and up to 16 unison voices. The Supersaw
+  model follows the detune and mix curves Adam Szabo measured on the JP-8000.
+- **Wavetable**: 16 built-in tables (made with PFFFT, mipmapped per octave) with phase warps.
+- **FM**: four operators in eight algorithms, each with its own envelope, ratio and velocity, plus
+  feedback and key scaling.
+- **Harmonic**: additive synthesis, up to 64 partials shaped by tilt, odd/even, stretch, a formant
+  and their own decay.
+- **Organ**: tonewheel drawbars with percussion, key click and leakage; pipes; a transistor combo.
+- **String**: plucked and struck strings. Extended Karplus-Strong waveguides with a pick position,
+  dispersion (allpasses) and loss filters: guitars, bass, harp, harpsichord, clavinet, sitar, banjo
+  and koto.
+- **Bowed**: violin, viola, cello and double bass. A bowed waveguide with a friction curve and the
+  body's main resonances, plus vibrato that starts late.
+- **Wind**: flute and pan flute (a jet), clarinet, saxophone and oboe (reeds), trumpet, trombone and
+  French horn (lips).
+- **Mallet**: modal synthesis of bars, bells, membranes, tines and plates: marimba, vibraphone,
+  xylophone, glockenspiel, celesta, tubular and church bells, steel drum, kalimba, music box,
+  timpani, crystal, gong and wood block.
+- **Piano**: a physical piano. Felt hammers with a nonlinear force, two or three strings per key
+  in two polarizations, inharmonicity, dampers, and the noise of the action.
+- **Electric Piano**: tines and reeds, with their pickups' nonlinearity (bark, symmetry, bell).
+- **Noise**: white, pink, brown, crackle and digital, which can also be pitched.
+
+Each generator has its octave, semitones, fine tuning, level, pan, unison (voices, detune, spread),
+velocity and key tracking, and goes to Filter 1, Filter 2, both or neither. The two filters run in
+series or in parallel. Each can be a 24 or 12 dB ladder, a diode ladder, a state variable filter
+(low pass, band pass, high pass, notch), an MS-20-style low or high pass, a formant filter (vowels)
+or a comb. The ladders are zero-delay feedback filters, and Drive saturates inside them.
+
+- **Modulation**: three envelopes (Amp; Env 2 moves the filters' cutoff), three LFOs (seven shapes,
+  synced to the host's tempo or free, per voice or global, with delay and smoothing), and a matrix
+  of 16 slots. Each slot has a source, a destination, an amount and a "via" source that scales it.
+  Sources include velocity, the key, the mod wheel, aftertouch (channel or polyphonic), pitch bend,
+  breath, expression, CLAP note expressions, random values and four macros.
+- **Playing**: poly, mono or legato, glide (constant time or rate), the bend range, transpose, an
+  Analog amount (each voice a little off in pitch, cutoff and envelope times), velocity curve, and High quality, which runs
+  the voices at twice the sample rate.
+- **Effects**, in this order: body resonance (a synthetic soundboard or instrument body, convolved
+  with no latency), drive, chorus (two Juno modes, both together, ensemble, chorus and flanger),
+  phaser, rotary speaker, delay (synced, ping-pong), reverb (plate) and EQ.
+- **Notes**: CLAP notes with note IDs, note expressions (tuning, volume, pan, brightness, pressure,
+  vibrato, expression) and NOTE_END events. MIDI notes, pressure, bend and CCs 1, 2, 11, 64 and 74.
+
+It comes with 142 factory presets in 15 categories: pianos, electric pianos, organs, keys, strings,
+brass, woodwinds, mallets and bells, guitars and plucked strings, basses, leads, pads, plucks and
+stabs, choirs and voices, and effects and drums. These include classic synthesizer sounds (string
+machines, polysynth pads, acid and Reese basses, the Hoover, FM electric pianos and
+bells, 808 kicks), each brought to a similar level. The state is saved by parameter name, so
+parameters added later don't break saved songs.
+
+The interface has three pages:
+
+- **Synth**: the generators, which change with their type (drawbars for the organ, the four
+  operators for FM), next to the filters, the envelopes (drawn as they are set) and the voice
+  settings.
+- **Modulation**: the LFOs (with their shapes), the macros and the matrix. Destinations are named
+  by what the generator's type makes of them.
+- **Effects**: one tile per effect.
+
+The top bar has the preset browser (categories, then presets; click one to hear it while you
+keep playing), the macros, the volume, a scope and the meter. At the bottom there are a pitch
+wheel, a mod wheel and a keyboard. The computer's keyboard plays too: A W S E D F T G Y H U J K O
+L, with Z and X to change octave.
+
+`meson test` (the `synth` test) checks:
+
+- the pitch of every model of every engine across its range (pianos within their stretch);
+- that every model makes sound, at both qualities, without NaNs;
+- legato, voice endings, polyphony and all sound off;
+- that every parameter's text reads back;
+- every preset: that it sounds and isn't too loud (`synth-test --render <dir>` writes them as WAV
+  files);
+- the CPU use of 16 voices of the heaviest presets.
+
+## Example: Piano
+
+`examples/piano`: ABPiano, a piano made of physics, no samples. It plays the whole instrument at
+once: the 88 keys' strings, hammers and dampers on one soundboard. It follows Bank, Zambon and
+Fontana's modal piano ("A Modal-Based Real-Time Piano Synthesizer", IEEE TASLP 2010) and the
+coupled-mode description in Modartt's patent (US 7,915,515):
+
+- **Strings as modes**: every partial of a key (n·f0·√(1 + B·n²)) is a decaying complex phasor. The
+  one, two or three strings of a key are coupled through the bridge: each partial's coupled system
+  is solved for its eigenmodes, so the beating, the two-stage decay (the prompt sound, then the
+  aftersound) and una corda come out of the coupling. A second polarization adds to the
+  aftersound.
+- **Hammers**: a felt mass (F = K·u^p) against the strings' real motion at the strike point, four
+  steps per sample while they touch. How loud and how bright a note is, and how long the hammer
+  touches the strings, follow from the velocity. A key struck again hits a moving string.
+- **Longitudinal vibrations**: the tension's variation drives longitudinal modes (the phantom
+  partials and the bass's metallic attack), up to C6.
+- **Dampers** per partial: a damper can't stop a partial with a node where it touches (Damper
+  Position). The sustain pedal lifts the dampers gradually (half pedaling) and the sostenuto holds
+  the ones that were up. The keys above Last Damper have none.
+- **Sympathetic resonance**: every undamped string is driven by the bridge, and so are the duplex
+  scale's short segments.
+- **Soundboard**: the bridges' forces (bass, tenor, treble) go through a modal soundboard as a
+  stereo convolution (uniformly partitioned, built on a worker thread). The hammer's knock goes
+  through the action into it as well. After the soundboard come the lid, the microphones
+  (Player or Audience) and the room (ABVerb's engine).
+
+**Calibration.** The stretch, inharmonicity, decay times (prompt and aftersound, per frequency)
+and partial levels were measured from the
+[University of Iowa Electronic Music Studios](https://theremin.music.uiowa.edu/MISpiano.html)
+recordings of a grand piano: every key at pp, mf and ff. Only numbers derived from the recordings
+are part of AudioBox (`Calibration.h`), never the audio. The scripts in `examples/piano/calibration`
+build it:
+
+1. `analyze.py` measures each recording: f0 and B from a comb search, and each partial's level and
+   two-exponential decay.
+2. `build_tables.py` smooths those measurements into tables per key and half octave.
+3. `make_header.py` writes `Calibration.h`.
+4. `correct.py` closes the loop (analysis by synthesis). `piano-test --calibrate <dir>` renders
+   every key as the recordings are named, `analyze.py` measures the renders the same way, and the
+   differences become level corrections.
+
+Four models (Grand, Concert Grand, Upright, Fortepiano) change the scale, hammers, soundboard and
+case. Eighteen presets cover concert, pop, jazz, felt, honky-tonk, historical temperaments and
+more. The parameters follow a modeled piano's usual set: Dynamics and Touch; Tune, Octave
+Stretching, Temperament, Unison Width and Condition; Hammer Hardness (and at forte), Strike Point,
+Felt, Brightness and the una corda's shift; Sustain, Direct Sound, Aftersound, Inharmonicity,
+Sympathetic Resonance, Duplex Scale, Phantom Partials and Soundboard Size; Damper Position, Damping
+Time and Last Damper; release, pedal and key noises; Perspective, Stereo Width, Lid, Reverb and
+Room; Quality (Eco, Normal and High: how many partials, up to which frequency).
+
+The interface shows the open grand from the bench, with six pages of knobs above it. Strings glow
+while they sound, and dampers lift with the keys and pedals. Below it are the keyboard and the
+three pedals (click one to hold it).
+
+`meson test` (the `piano` test) checks:
+
+- the tuning of every fifth key, and Tune;
+- that every key sounds at three velocities, louder as it's struck harder, without NaNs or
+  clipping;
+- that harder strikes are brighter;
+- dampers, the sustain pedal, half pedaling, the sostenuto and una corda;
+- the sympathetic halo, restrikes and every key at once;
+- every preset (`piano-test --render <dir>` writes them as WAV files);
+- every parameter's text, and the CPU it takes.
+
 ## Building
 
 Needs Meson, a C++20 compiler and, for the examples, Kay (`cz-kay`). CLAP's headers come from the
@@ -486,8 +632,9 @@ meson install -C build     # the examples go to <libdir>/clap (lib/clap on Debia
 Or copy `build/examples/gain/audiobox-gain.clap`, `build/examples/eq/audiobox-eq.clap`,
 `build/examples/comp/audiobox-comp.clap`, `build/examples/sat/audiobox-sat.clap`,
 `build/examples/verb/audiobox-verb.clap`, `build/examples/limit/audiobox-limit.clap`,
-`build/examples/delay/audiobox-delay.clap`, `build/examples/piano/audiobox-piano.clap` and
-`build/examples/drums/audiobox-drums.clap` to `~/.clap`.
+`build/examples/delay/audiobox-delay.clap`, `build/examples/sampled-piano/audiobox-sampled-piano.clap`,
+`build/examples/drums/audiobox-drums.clap`, `build/examples/synth/audiobox-synth.clap` and
+`build/examples/piano/audiobox-piano.clap` to `~/.clap`.
 
 Plug-ins find the header through pkg-config (`cz-audiobox`). In the
 [Cuarzo](https://github.com/CuarzoSoftware/Cuarzo) tree AudioBox is `subprojects/cz-audiobox`
@@ -502,5 +649,7 @@ headers in `third_party/clap` are MIT licensed (see `third_party/clap/LICENSE`),
 (`third_party/pffft`) is under a BSD-like license (see `third_party/pffft/LICENSE.txt`), HIIR
 (`third_party/hiir`) under the WTFPL (see `third_party/hiir/hiir/license.txt`) and dr_flac
 (`third_party/dr_libs`) is public domain or MIT-0 (see the end of `dr_flac.h`). The Salamander Grand
-Piano's samples, which ABPiano downloads, are Alexander Holm's, under CC-BY 3.0. DRSKit, which
+Piano's samples, which ABSampledPiano downloads, are Alexander Holm's, under CC-BY 3.0. ABPiano's
+calibration tables are measurements of the University of Iowa Electronic Music Studios' piano
+recordings; the recordings themselves aren't included. DRSKit, which
 ABDrums downloads, is by the DrumGizmo team and DRSDrums (drumgizmo.org), under CC-BY 4.0.

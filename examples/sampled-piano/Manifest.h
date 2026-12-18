@@ -1,5 +1,5 @@
 /*
- * AudioBox Piano: the files of the Salamander Grand Piano V3 it downloads (generated from the
+ * AudioBox Sampled Piano: the files of the Salamander Grand Piano V3 it downloads (generated from the
  * sfzinstruments/SalamanderGrandPiano repository's tree at the commit below), with their sizes.
  *
  * The samples are Alexander Holm's, licensed under the Creative Commons Attribution 3.0 Unported

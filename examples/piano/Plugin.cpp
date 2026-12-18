@@ -1,6 +1,6 @@
 /*
  * AudioBox Piano: the CLAP plug-in (parameters, state, ports: a note input and a stereo output,
- * offline rendering, its Kay user interface). Events apply at the sample they come at.
+ * its Kay user interface). Events apply at the sample they come at.
  *
  * Copyright (C) Cuarzo Software. Licensed under the GNU Lesser General Public License 2.1 (see LICENSE).
  */
@@ -10,10 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
-#include <string>
-#include <strings.h>
 
 #if defined(__SSE2__)
 #include <xmmintrin.h>
@@ -22,66 +19,27 @@
 namespace Piano
 {
 
+void Plugin::loadPreset(int index)
+{
+    double values[Param::Count];
+    PresetValues(index, values);
+
+    for (int i = 0; i < Param::Count; i++)
+        if (params.get(i) != values[i])
+        {
+            begin(i);
+            set(i, values[i]);
+            end(i);
+        }
+
+    view.preset = std::clamp(index, 0, PresetCount() - 1);
+    view.edited = false;
+}
+
 namespace
 {
 
 Plugin *Self(const clap_plugin_t *plugin) noexcept { return Plugin::Self(plugin); }
-
-bool IsPercent(int index) noexcept
-{
-    return index == Param::Dynamics || index == Param::Hammer || index == Param::StringRes || index == Param::PedalNoise
-        || index == Param::Sympathetic || index == Param::Width;
-}
-
-bool TextValue(int index, const char *text, double &value)
-{
-    const ParamInfo &info { Info(index) };
-
-    // Names ("Retuned", "Audience", "On"…)
-    if (info.stepped)
-        for (int v = int(info.min); v <= int(info.max); v++)
-            if (!strcasecmp(ValueText(index, v).c_str(), text))
-            {
-                value = v;
-                return true;
-            }
-
-    if (index == Param::Touch)
-    {
-        if (!strcasecmp(text, "Normal"))
-        {
-            value = 0.0;
-            return true;
-        }
-
-        const bool light { !strncasecmp(text, "Light", 5) }, heavy { !strncasecmp(text, "Heavy", 5) };
-
-        if (light || heavy)
-        {
-            const double amount { std::strtod(text + 5, nullptr) / 100.0 };
-            value = light ? -amount : amount;
-            return true;
-        }
-    }
-
-    char *end { nullptr };
-    const double number { std::strtod(text, &end) };
-
-    if (end == text)
-        return false;
-
-    while (*end == ' ')
-        end++;
-
-    if (IsPercent(index))
-        value = number / 100.0;
-    else if (index == Param::Release)
-        value = (*end == 'm' || *end == 'M') ? number / 1000.0 : number;
-    else
-        value = number;
-
-    return true;
-}
 
 /* -------------------------------------------- Extensions ----------------------------------------- */
 
@@ -129,7 +87,7 @@ const clap_plugin_params_t ParamsExt {
         if (info.stepped)
             out->flags |= CLAP_PARAM_IS_STEPPED;
 
-        if (index == Param::Tuning || index == Param::Perspective)
+        if (index == Param::Model || index == Param::Temperament || index == Param::Perspective || index == Param::Quality)
             out->flags |= CLAP_PARAM_IS_ENUM;
 
         std::snprintf(out->name, sizeof(out->name), "%s", info.name);
@@ -161,43 +119,43 @@ const clap_plugin_params_t ParamsExt {
 
 const clap_plugin_state_t State {
     .save = [](const clap_plugin_t *plugin, const clap_ostream_t *stream) {
-        return Plugin::Save(plugin, stream, "audiobox-piano 1", Param::Count, [](const Plugin &self, std::ostream &text) {
-            text << ' ' << self.view.noteNames;
+        return Plugin::Save(plugin, stream, "audiobox-modeled-piano 1", Param::Count, [](const Plugin &self, std::ostream &text) {
+            text << ' ' << self.view.preset << ' ' << self.view.edited << ' ' << self.view.page;
         });
     },
     .load = [](const clap_plugin_t *plugin, const clap_istream_t *stream) {
-        return Plugin::Load(plugin, stream, "audiobox-piano 1", [](Plugin &self, std::istream &fields) {
-            fields >> self.view.noteNames;
+        return Plugin::Load(plugin, stream, "audiobox-modeled-piano 1", [](Plugin &p, std::istream &fields) {
+            int preset { 0 }, page { 0 };
+            bool edited { false };
+
+            if (fields >> preset >> edited >> page)
+            {
+                p.view.preset = std::clamp(preset, 0, PresetCount() - 1);
+                p.view.edited = edited;
+                p.view.page = std::clamp(page, 0, 5);
+            }
         });
     }
 };
 
-const clap_plugin_render_t Render {
-    .has_hard_realtime_requirement = [](const clap_plugin_t *) { return false; },
-    .set = [](const clap_plugin_t *plugin, clap_plugin_render_mode mode) {
-        Self(plugin)->engine.setOffline(mode == CLAP_RENDER_OFFLINE);
-        return true;
-    }
-};
-
-const clap_plugin_kay_ui_t KayUi { Plugin::KayUi<1100, 720>() };
+const clap_plugin_kay_ui_t KayUi { Plugin::KayUi<1120, 740>() };
 
 /* -------------------------------------------- Plug-in -------------------------------------------- */
 
-const char *const Features[] { CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SAMPLER, "piano",
+const char *const Features[] { CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, "piano",
                                CLAP_PLUGIN_FEATURE_STEREO, nullptr };
 
 const clap_plugin_descriptor_t Descriptor {
     .clap_version = CLAP_VERSION_INIT,
-    .id = "org.cuarzo.audiobox.piano",
+    .id = "org.cuarzo.audiobox.modeled-piano",
     .name = "ABPiano",
     .vendor = "Cuarzo Software",
     .url = "https://github.com/CuarzoSoftware/AudioBox",
     .manual_url = "",
     .support_url = "",
     .version = "1.0.0",
-    .description = "Grand piano: the Salamander Grand Piano V3 (downloaded on first use), dampers, half pedaling, sostenuto, una corda, "
-                   "release noises, sympathetic resonance",
+    .description = "Physically modeled piano: coupled strings, felt hammers, phantom partials, dampers and half pedaling, "
+                   "sympathetic resonance, soundboard and room, measured from a real grand",
     .features = Features
 };
 
@@ -232,7 +190,7 @@ bool Apply(Plugin *self, const clap_event_header_t *e) noexcept
         const auto *n { reinterpret_cast<const clap_event_note_t*>(e) };
 
         if (n->key >= 0)
-            engine.noteOff(n->key);
+            engine.noteOff(n->key, n->velocity);
         else if (e->type == CLAP_EVENT_NOTE_CHOKE)
             engine.allSoundOff();
         else
@@ -252,7 +210,7 @@ bool Apply(Plugin *self, const clap_event_header_t *e) noexcept
             else
                 engine.noteOff(data[1]);
             break;
-        case 0x80: engine.noteOff(data[1]); break;
+        case 0x80: engine.noteOff(data[1], data[2] / 127.0); break;
         case 0xB0: engine.controller(data[1], data[2] / 127.0); break;
         default: break;
         }
@@ -355,7 +313,6 @@ const clap_plugin_t *Create(const clap_host_t *host)
         if (!std::strcmp(id, CLAP_EXT_NOTE_PORTS)) return &NotePorts;
         if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &ParamsExt;
         if (!std::strcmp(id, CLAP_EXT_STATE)) return &State;
-        if (!std::strcmp(id, CLAP_EXT_RENDER)) return &Render;
         if (!std::strcmp(id, CLAP_EXT_KAY_UI)) return &KayUi;
         return nullptr;
     });
@@ -374,76 +331,6 @@ const clap_plugin_factory_t Factory {
     }
 };
 
-}
-
-/* -------------------------------------------- Value text ----------------------------------------- */
-
-std::string ValueText(int index, double value)
-{
-    char text[64];
-
-    switch (index)
-    {
-    case Param::Volume:
-    case Param::Brightness:
-        std::snprintf(text, sizeof(text), "%+.1f dB", value);
-        return text;
-    case Param::Touch:
-        if (std::abs(value) < 0.005)
-            return "Normal";
-        std::snprintf(text, sizeof(text), "%s %.0f%%", value < 0.0 ? "Light" : "Heavy", std::abs(value) * 100.0);
-        return text;
-    case Param::Tune:
-        std::snprintf(text, sizeof(text), "%.1f Hz", value);
-        return text;
-    case Param::Transpose:
-        if (std::lrint(value) == 0)
-            return "0 st";
-        std::snprintf(text, sizeof(text), "%+ld st", std::lrint(value));
-        return text;
-    case Param::Tuning: return value > 0.5 ? "Retuned" : "Natural";
-    case Param::Release:
-        std::snprintf(text, sizeof(text), value < 1.0 ? "%.0f ms" : "%.2f s", value < 1.0 ? value * 1000.0 : value);
-        return text;
-    case Param::Perspective: return value > 0.5 ? "Audience" : "Player";
-    case Param::FastAttack: return value > 0.5 ? "On" : "Off";
-    case Param::Polyphony:
-        std::snprintf(text, sizeof(text), "%ld", std::lrint(value));
-        return text;
-    default:
-        break;
-    }
-
-    if (IsPercent(index))
-    {
-        std::snprintf(text, sizeof(text), "%.0f%%", value * 100.0);
-        return text;
-    }
-
-    std::snprintf(text, sizeof(text), "%g", value);
-    return text;
-}
-
-double Norm(int index, double value) noexcept
-{
-    const ParamInfo &info { Info(index) };
-
-    if (index == Param::Release)
-        return std::log(std::clamp(value, info.min, info.max) / info.min) / std::log(info.max / info.min);
-
-    return (std::clamp(value, info.min, info.max) - info.min) / (info.max - info.min);
-}
-
-double Value(int index, double norm) noexcept
-{
-    const ParamInfo &info { Info(index) };
-    norm = std::clamp(norm, 0.0, 1.0);
-
-    if (index == Param::Release)
-        return info.min * std::pow(info.max / info.min, norm);
-
-    const double value { info.min + norm * (info.max - info.min) };
-    return info.stepped ? std::round(value) : value;
 }
 
 }

@@ -1,5 +1,5 @@
 /*
- * AudioBox Piano: the processing (see Piano.h).
+ * AudioBox Sampled Piano: the processing (see Piano.h).
  *
  * Copyright (C) Cuarzo Software. Licensed under the GNU Lesser General Public License 2.1 (see LICENSE).
  */
