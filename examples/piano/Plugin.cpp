@@ -190,7 +190,7 @@ const char *const Features[] { CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATU
 const clap_plugin_descriptor_t Descriptor {
     .clap_version = CLAP_VERSION_INIT,
     .id = "org.cuarzo.audiobox.piano",
-    .name = "AudioBox Piano",
+    .name = "ABPiano",
     .vendor = "Cuarzo Software",
     .url = "https://github.com/CuarzoSoftware/AudioBox",
     .manual_url = "",

@@ -1120,7 +1120,7 @@ void Canvas::drawCard(SkCanvas &c)
     case Kit::State::Missing:
         Text(c, "The drum kit isn't installed", x, y, Font(15.f, true), TextBright);
         y += 24.f;
-        Text(c, "AudioBox Drums plays DRSKit by DrumGizmo.org: 463 hits on 13 microphones,", x, y, Font(11.f), TextDim);
+        Text(c, "ABDrums plays DRSKit by DrumGizmo.org: 463 hits on 13 microphones,", x, y, Font(11.f), TextDim);
         y += 17.f;
         Text(c, Megabytes(k.bytesTotal()) + " to download once for every AudioBox Drums.", x, y, Font(11.f), TextDim);
         y += 17.f;

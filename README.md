@@ -60,7 +60,7 @@ automatable and saved with the host's project.
 
 ## Example: EQ
 
-`examples/eq`: AudioBox EQ, a parametric equalizer with up to 24 bands, its curve drawn over a
+`examples/eq`: ABEQ, a parametric equalizer with up to 24 bands, its curve drawn over a
 real-time spectrum analyzer.
 
 - **Bands**: Bell, Low/High Shelf, Low/High Cut (6 to 96 dB/oct, and Brickwall in Linear Phase),
@@ -94,7 +94,7 @@ its CPU use.
 
 ## Example: Comp
 
-`examples/comp`: AudioBox Comp, a compressor laid out like FabFilter Pro-C 3. Its level display
+`examples/comp`: ABComp, a compressor laid out like FabFilter Pro-C 3. Its level display
 scrolls the input, the output and the gain change, next to a knee display and meters.
 
 - **Fourteen styles**. Modern: Clean, Versatile, Smooth, Punch, Upward and TTM. Classic: Op-El,
@@ -111,7 +111,7 @@ scrolls the input, the output and the gain change, next to a knee display and me
 - **Timing**: attack (0.005 to 250 ms), release (with Auto Release), lookahead up to 20 ms and hold.
 - **Side chain**:
   - internal or external (a second, stereo input port), with its own level and audition;
-  - a six band EQ made of AudioBox EQ's filters;
+  - a six band EQ made of ABEQ's filters;
   - stereo link from 0 to 100%, and beyond into mid/side (Mid, Side, M>S, S>M).
 - **Character**: Tube, Diode or Bright saturation, with Drive, before or after the compression.
 - **Output**:
@@ -147,7 +147,7 @@ use.
 
 ## Example: Sat
 
-`examples/sat`: AudioBox Sat, a multiband saturation laid out like FabFilter Saturn 2. Its display
+`examples/sat`: ABSat, a multiband saturation laid out like FabFilter Saturn 2. Its display
 shows the spectrum with the bands side by side, each with its level button, and the crossovers with
 their slope buttons.
 
@@ -200,7 +200,7 @@ The interface:
 
 ## Example: Verb
 
-`examples/verb`: AudioBox Verb, an algorithmic reverb laid out like FabFilter Pro-R 2. Its display
+`examples/verb`: ABVerb, an algorithmic reverb laid out like FabFilter Pro-R 2. Its display
 shows the spectrum, the decay rate EQ (blue) and the post EQ (yellow).
 
 - **The reverb**: a feedback delay network of 16 modulated lines mixed by a Hadamard matrix. Each
@@ -221,7 +221,7 @@ shows the spectrum, the decay rate EQ (blue) and the post EQ (yellow).
   - Stereo Width (0 to 150 %), Ducking under the input, Auto Gate (with a hold time), Freeze and
     Mix.
 - **Decay rate EQ**: six bands (bell, shelves, notch) that set the decay per frequency.
-- **Post EQ**: six of AudioBox EQ's bands on the reverb (cuts, shelves, bells and more, each on
+- **Post EQ**: six of ABEQ's bands on the reverb (cuts, shelves, bells and more, each on
   stereo, left, right, mid or side), with an optional automatic gain.
 - **Analyzer**: the reverb and the output, or the input and the output. The reverb's spectrum falls
   as fast as the reverb decays at each frequency.
@@ -243,7 +243,7 @@ to switch it off, right click it for its shape, and press Delete to remove the s
 
 ## Example: Limit
 
-`examples/limit`: AudioBox Limit, a mastering limiter laid out like FabFilter Pro-L 2. Its display
+`examples/limit`: ABLimit, a mastering limiter laid out like FabFilter Pro-L 2. Its display
 scrolls the input, the output and the gain reduction (red, from the top, with its peaks labelled),
 with the short-term loudness as a line.
 
@@ -281,7 +281,7 @@ with the short-term loudness as a line.
 
 ## Example: Delay
 
-`examples/delay`: AudioBox Delay, a tape delay laid out like FabFilter Timeless 3. Its delay display
+`examples/delay`: ABDelay, a tape delay laid out like FabFilter Timeless 3. Its delay display
 shows the tape itself: what was written to each channel scrolls from the write head to the taps,
 with the main tap and its repeats as bright lines. Its filter display shows up to six filters over
 the wet signal's spectrum.
@@ -346,7 +346,7 @@ The examples share `examples/common`:
 
 ## Example: Piano
 
-`examples/piano`: AudioBox Piano, a sampled grand piano. It plays the
+`examples/piano`: ABPiano, a sampled grand piano. It plays the
 [Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano): a Yamaha C5
 recorded by Alexander Holm, sampled in minor thirds with 16 velocity layers, chromatic hammer
 noises, three layers of string resonance and pedal noises. The samples are licensed under
@@ -411,7 +411,7 @@ run with over 100 voices that must not underrun. `piano-test --download` downloa
 
 ## Example: Drums
 
-`examples/drums`: AudioBox Drums, a sampled acoustic drum kit. It plays
+`examples/drums`: ABDrums, a sampled acoustic drum kit. It plays
 [DRSKit](https://github.com/sfzinstruments/DrumGizmo.DRSKit), recorded by the
 [DrumGizmo](https://drumgizmo.org) team with DRSDrums (Lars Muldjord, Bent Bisballe Nyeng and
 others): a kick, a snare, three toms, a hi-hat, a ride and two crashes, 463 hits in 35 articulations
@@ -420,8 +420,8 @@ others): a kick, a snare, three toms, a hi-hat, a ride and two crashes, 463 hits
 
 One `audiobox-drums.clap` holds two plug-ins:
 
-- **AudioBox Drums** (`org.cuarzo.audiobox.drums`): one stereo output, the full mix.
-- **AudioBox Drums (Multi-Output)** (`org.cuarzo.audiobox.drums.multi`): 11 stereo outputs, one
+- **ABDrums** (`org.cuarzo.audiobox.drums`): one stereo output, the full mix.
+- **ABDrums (Multi-Output)** (`org.cuarzo.audiobox.drums.multi`): 11 stereo outputs, one
   per microphone group, for mixing the kit on separate tracks: Overheads (the main port), Kick In,
   Kick Out, Snare Top, Snare Bottom, Tom 1, Tom 2, Tom 3, Hi-Hat, Ride and Room. Each close
   microphone is panned within its port where its piece is (hi-hat left, ride right, the toms from
@@ -502,5 +502,5 @@ headers in `third_party/clap` are MIT licensed (see `third_party/clap/LICENSE`),
 (`third_party/pffft`) is under a BSD-like license (see `third_party/pffft/LICENSE.txt`), HIIR
 (`third_party/hiir`) under the WTFPL (see `third_party/hiir/hiir/license.txt`) and dr_flac
 (`third_party/dr_libs`) is public domain or MIT-0 (see the end of `dr_flac.h`). The Salamander Grand
-Piano's samples, which AudioBox Piano downloads, are Alexander Holm's, under CC-BY 3.0. DRSKit, which
-AudioBox Drums downloads, is by the DrumGizmo team and DRSDrums (drumgizmo.org), under CC-BY 4.0.
+Piano's samples, which ABPiano downloads, are Alexander Holm's, under CC-BY 3.0. DRSKit, which
+ABDrums downloads, is by the DrumGizmo team and DRSDrums (drumgizmo.org), under CC-BY 4.0.

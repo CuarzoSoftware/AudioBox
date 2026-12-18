@@ -289,7 +289,7 @@ const char *const Features[] { CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEA
 const clap_plugin_descriptor_t Descriptor {
     .clap_version = CLAP_VERSION_INIT,
     .id = "org.cuarzo.audiobox.delay",
-    .name = "AudioBox Delay",
+    .name = "ABDelay",
     .vendor = "Cuarzo Software",
     .url = "https://github.com/CuarzoSoftware/AudioBox",
     .manual_url = "",

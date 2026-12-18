@@ -178,7 +178,7 @@ const clap_plugin_descriptor_t Descriptors[2] {
     {
         .clap_version = CLAP_VERSION_INIT,
         .id = "org.cuarzo.audiobox.drums",
-        .name = "AudioBox Drums",
+        .name = "ABDrums",
         .vendor = "Cuarzo Software",
         .url = "https://github.com/CuarzoSoftware/AudioBox",
         .manual_url = "",
@@ -190,7 +190,7 @@ const clap_plugin_descriptor_t Descriptors[2] {
     {
         .clap_version = CLAP_VERSION_INIT,
         .id = "org.cuarzo.audiobox.drums.multi",
-        .name = "AudioBox Drums (Multi-Output)",
+        .name = "ABDrums (Multi-Output)",
         .vendor = "Cuarzo Software",
         .url = "https://github.com/CuarzoSoftware/AudioBox",
         .manual_url = "",

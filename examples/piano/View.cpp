@@ -1221,7 +1221,7 @@ void Canvas::drawCard(SkCanvas &c)
     case Library::State::Missing:
         Text(c, "The piano's sounds aren't installed", x, y, Font(15.f, true), TextBright);
         y += 24.f;
-        Text(c, "AudioBox Piano plays the Salamander Grand Piano V3, a Yamaha C5 recorded by Alexander", x, y, Font(11.f), TextDim);
+        Text(c, "ABPiano plays the Salamander Grand Piano V3, a Yamaha C5 recorded by Alexander", x, y, Font(11.f), TextDim);
         y += 17.f;
         Text(c, "Holm: 641 samples, " + Megabytes(lib.bytesTotal()) + ", downloaded once for every AudioBox Piano.", x, y, Font(11.f), TextDim);
         y += 17.f;
