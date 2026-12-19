@@ -131,7 +131,8 @@ const clap_plugin_params_t ParamsExt {
 
 /*
  * The state: lines of text, by parameter key (so that parameters added later keep the others'
- * places): "k key value", then what the interface remembers.
+ * places): "k key value", then what the interface remembers. A host may also send "p name": that
+ * factory preset, over the defaults (e.g. a track of a project template).
  */
 constexpr const char *StateHeader { "audiobox-synth 1" };
 
@@ -192,6 +193,21 @@ const clap_plugin_state_t State {
             }
             else if (line[0] == 'n')
                 self->view.presetName = line.substr(2);
+            else if (line[0] == 'p')
+            {
+                const std::string name { line.substr(2) };
+                const std::vector<Preset> &presets { Presets() };
+
+                for (size_t i = 0; i < presets.size(); i++)
+                    if (presets[i].name == name)
+                    {
+                        ApplyPreset(self->params, presets[i]);
+                        self->view.preset = int(i);
+                        self->view.presetName = name;
+                        self->view.edited = false;
+                        break;
+                    }
+            }
         }
 
         if (self->ui)
